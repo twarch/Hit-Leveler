@@ -35,12 +35,33 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build VST3
         run: cmake --build build --config Release --target HitLeveler_VST3 -j 4
-      - name: Collect
-        shell: bash
+      - name: Zip
+        shell: pwsh
         run: |
-          mkdir -p out
-          cp -R "$(find build -name 'Hit Leveler.vst3' -maxdepth 5 | head -1)" out/
+          New-Item -ItemType Directory out | Out-Null
+          $v = Get-ChildItem -Path build -Recurse -Directory -Filter "Hit Leveler.vst3" | Select-Object -First 1
+          Compress-Archive -Path $v.FullName -DestinationPath out/HitLeveler-Windows-VST3.zip
       - uses: actions/upload-artifact@v4
         with:
           name: HitLeveler-Windows-VST3
-          path: out
+          path: out/*.zip
+
+  release:
+    needs: [macos, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/*.zip \
+            --repo "${{ github.repository }}" \
+            --title "Hit Leveler ${{ github.ref_name }}" \
+            --notes "VST3 et AU (macOS, universal), VST3 (Windows). Sur Mac, voir le README pour la premiere ouverture."
