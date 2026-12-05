@@ -34,6 +34,17 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    // --- presets (factory) et A/B ---
+    int getNumPresets() const;
+    juce::String getPresetName (int index) const;
+    void loadPreset (int index);
+    int getCurrentPreset() const { return currentPreset; }
+    void selectAB (int slot);
+    int getABSlot() const { return abSlot; }
+
+    // --- taille de la fenetre, memorisee dans l'etat ---
+    int uiWidth = 1120, uiHeight = 700;
+
     juce::AudioProcessorValueTreeState apvts;
 
     // Historique du scope, ecrit par le thread audio, lu par l'interface
@@ -41,10 +52,14 @@ public:
     std::array<std::atomic<float>, scopeCols> scopeIn {}, scopeOut {}, scopeGain {};
     std::atomic<int> scopeWrite { 0 };
     std::atomic<float> lastPeakDb { -99.0f }, lastGainDb { 0.0f };
+    std::atomic<double> scopePpq { -1.0 };          // position de lecture (noires), -1 si inconnue
+    std::atomic<double> scopeBarLenPpq { 4.0 };     // longueur d'une mesure en noires
+    std::atomic<int> scopeBeatsPerBar { 4 };
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     hl::Params readParams() const;
+    void setParam (const char* id, float plainValue);
 
     hl::HitLevelerDSP dsp;
     double sampleRateHz = 44100.0;
@@ -52,6 +67,10 @@ private:
 
     float accIn = 0.0f, accOut = 0.0f;
     int accCount = 0;
+
+    int currentPreset = 0;
+    int abSlot = 0;
+    juce::ValueTree abState[2];
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HitLevelerAudioProcessor)
 };

@@ -84,6 +84,7 @@ public:
         if (pwS < 1) pwS = 1;
     }
 
+    void setBypass (bool b) { bypassed = b; }
     int getLatencySamples() const { return Ls; }
     float getLastPeakDb() const   { return lastPeakDb; }
     float getLastGainDb() const   { return lastGainDb; }
@@ -174,7 +175,7 @@ public:
             gbuf[wp] = curG;
 
             const int rp = (wp - Ls + N) & MASK;
-            const float tg = gbuf[rp];
+            const float tg = bypassed ? 1.0f : gbuf[rp];
             const float coef = (tg == 1.0f) ? cr : ca;
             gs = tg + (gs - tg) * coef;
 
@@ -204,6 +205,6 @@ private:
     float amt = 1, thrMin = 0, thrMax = 1, endThr = 0, ahp = 0, alp = 1;
     float ca = 0, cr = 0, envRel = 0, retr = 1;
     int hMax = 0, prs = 0, Ls = 0, pwS = 1;
-    bool useLp = false, useHp = false;
+    bool useLp = false, useHp = false, bypassed = false;
 };
 } // namespace hl

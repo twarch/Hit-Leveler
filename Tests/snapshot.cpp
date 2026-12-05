@@ -44,7 +44,8 @@ int main (int argc, char** argv)
     }
 
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
-    ed->setBounds (0, 0, 900, 650);
+    const int sw = argc > 2 ? std::atoi (argv[2]) : 1120, sh = argc > 3 ? std::atoi (argv[3]) : 700;
+    ed->setBounds (0, 0, sw, sh);
     auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
     juce::File f (argc > 1 ? argv[1] : "/tmp/hl_ui.png");
     f.deleteFile();
