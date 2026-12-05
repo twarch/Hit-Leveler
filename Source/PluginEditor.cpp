@@ -163,14 +163,13 @@ ScopePanel::Geometry ScopePanel::computeGeometry() const
 {
     Geometry g;
     const auto b = getLocalBounds().toFloat();
-    const float padX = 14.0f, gutter = 138.0f, gainH = 72.0f, axisH = 12.0f;
+    const float padX = 14.0f, gutter = 138.0f, axisH = 12.0f;
     const float top = 10.0f + 26.0f + 8.0f;
-    const float waveH = juce::jmax (80.0f, b.getHeight() - 8.0f - axisH - 8.0f - gainH - 8.0f - top);
+    const float waveH = juce::jmax (80.0f, b.getHeight() - 8.0f - axisH - 4.0f - top);
     const float w = b.getWidth() - 2.0f * padX - gutter;
 
     g.wave = { padX, top, w, waveH };
-    g.gain = { padX, g.wave.getBottom() + 8.0f, w, gainH };
-    g.axis = { padX, g.gain.getBottom() + 2.0f, w, axisH - 2.0f };
+    g.axis = { padX, g.wave.getBottom() + 2.0f, w, axisH - 2.0f };
     g.cy = g.wave.getCentreY();
     g.half = g.wave.getHeight() * 0.5f - 1.0f;
 
@@ -364,14 +363,22 @@ void ScopePanel::paint (juce::Graphics& g)
         g.setColour (controlBd);
         g.fillRect (x, y + 6.0f, 1.0f, 14.0f);
         x += 16.0f;
-        g.setColour (inFill.brighter (0.15f));
-        g.fillRoundedRectangle (x, y + 8.0f, 10.0f, 10.0f, 2.0f);
+        g.setColour (inEdge.withAlpha (0.9f));
+        g.drawRoundedRectangle (x + 0.75f, y + 8.75f, 8.5f, 8.5f, 2.0f, 1.5f);
         x += 16.0f;
         seg ("In", font (11.0f), dim, 14.0f);
         g.setColour (outFill);
         g.fillRoundedRectangle (x, y + 8.0f, 10.0f, 10.0f, 2.0f);
         x += 16.0f;
-        seg ("Out", font (11.0f), dim, 0.0f);
+        seg ("Kept", font (11.0f), dim, 14.0f);
+        g.setColour (boostFill);
+        g.fillRoundedRectangle (x, y + 8.0f, 10.0f, 10.0f, 2.0f);
+        x += 16.0f;
+        seg ("Boost", font (11.0f), dim, 14.0f);
+        g.setColour (cutFill);
+        g.fillRoundedRectangle (x, y + 8.0f, 10.0f, 10.0f, 2.0f);
+        x += 16.0f;
+        seg ("Cut", font (11.0f), dim, 0.0f);
 
         // longueur du scope : segments a droite
         const float cur = proc.apvts.getRawParameterValue ("scopebars")->load();
@@ -416,23 +423,20 @@ void ScopePanel::paint (juce::Graphics& g)
     const int cols = HitLevelerAudioProcessor::scopeCols;
     const int W = juce::jmax (2, (int) geo.wave.getWidth());
     const int w0 = proc.scopeWrite.load (std::memory_order_acquire);
-    std::vector<float> hin ((size_t) W), hout ((size_t) W), gdbv ((size_t) W);
+    std::vector<float> hin ((size_t) W), hout ((size_t) W);
     for (int px = 0; px < W; ++px)
     {
         const int c0 = (int) ((int64_t) px * cols / W);
         const int c1 = juce::jmax (c0 + 1, (int) ((int64_t) (px + 1) * cols / W));
-        float mi = 0.0f, mo = 0.0f, gBest = 0.0f;
+        float mi = 0.0f, mo = 0.0f;
         for (int c = c0; c < c1; ++c)
         {
             const size_t k = (size_t) ((w0 + c) % cols);
             mi = juce::jmax (mi, proc.scopeIn[k].load (std::memory_order_relaxed));
             mo = juce::jmax (mo, proc.scopeOut[k].load (std::memory_order_relaxed));
-            const float gd = juce::jlimit (-12.0f, 12.0f, juce::Decibels::gainToDecibels (proc.scopeGain[k].load (std::memory_order_relaxed), -24.0f));
-            if (std::abs (gd) >= std::abs (gBest)) gBest = gd;
         }
         hin[(size_t) px]  = dbToHeight (juce::Decibels::gainToDecibels (mi, -60.0f), geo.half);
         hout[(size_t) px] = dbToHeight (juce::Decibels::gainToDecibels (mo, -60.0f), geo.half);
-        gdbv[(size_t) px] = gBest;
     }
 
     // marqueurs de temps (mesures, temps)
@@ -496,8 +500,36 @@ void ScopePanel::paint (juce::Graphics& g)
         g.fillRect (geo.wave.getX(), geo.cy, geo.wave.getWidth(), 1.0f);
         drawMarkers (geo.wave);
 
-        // entree puis sortie (aplats opaques)
-        auto envelope = [&] (const std::vector<float>& h)
+        // sortie en vert, ecart entree/sortie en violet (boost vif, cut sombre), contour de l'entree
+        auto envelopeBetween = [&] (auto&& lowF, auto&& highF)
+        {
+            juce::Path p;
+            bool open = false;
+            int start = 0;
+            auto flush = [&] (int end)
+            {
+                if (! open) return;
+                p.startNewSubPath (geo.wave.getX() + (float) start, geo.cy - highF (start));
+                for (int px = start + 1; px < end; ++px) p.lineTo (geo.wave.getX() + (float) px, geo.cy - highF (px));
+                for (int px = end - 1; px >= start; --px) p.lineTo (geo.wave.getX() + (float) px, geo.cy - lowF (px));
+                p.closeSubPath();
+                p.startNewSubPath (geo.wave.getX() + (float) start, geo.cy + lowF (start));
+                for (int px = start + 1; px < end; ++px) p.lineTo (geo.wave.getX() + (float) px, geo.cy + lowF (px));
+                for (int px = end - 1; px >= start; --px) p.lineTo (geo.wave.getX() + (float) px, geo.cy + highF (px));
+                p.closeSubPath();
+                open = false;
+            };
+            for (int px = 0; px < W; ++px)
+            {
+                const bool on = highF (px) - lowF (px) > 0.4f;
+                if (on && ! open) { open = true; start = px; }
+                else if (! on) flush (px);
+            }
+            flush (W);
+            return p;
+        };
+        auto lowH  = [&] (int px) { return juce::jmin (hin[(size_t) px], hout[(size_t) px]); };
+        auto fullEnv = [&] (const std::vector<float>& h)
         {
             juce::Path p;
             p.startNewSubPath (geo.wave.getX(), geo.cy - h[0]);
@@ -506,25 +538,33 @@ void ScopePanel::paint (juce::Graphics& g)
             p.closeSubPath();
             return p;
         };
-        g.setColour (inFill);
-        g.fillPath (envelope (hin));
+        std::vector<float> lowV ((size_t) W);
+        for (int px = 0; px < W; ++px) lowV[(size_t) px] = lowH (px);
         g.setColour (outFill);
-        g.fillPath (envelope (hout));
+        g.fillPath (fullEnv (lowV));
 
-        // liseres discrets sur la sortie, seulement ou il y a du signal
+        auto boostHigh = [&] (int px) { return hout[(size_t) px] > hin[(size_t) px] ? hout[(size_t) px] : lowV[(size_t) px]; };
+        auto cutHigh   = [&] (int px) { return hin[(size_t) px] > hout[(size_t) px] ? hin[(size_t) px] : lowV[(size_t) px]; };
+        auto lowF = [&] (int px) { return lowV[(size_t) px]; };
+        g.setColour (boostFill);
+        g.fillPath (envelopeBetween (lowF, boostHigh));
+        g.setColour (cutFill);
+        g.fillPath (envelopeBetween (lowF, cutHigh));
+
+        // contour fin de l'entree, seulement ou il y a du signal
         juce::Path edgeTop, edgeBot;
         bool run = false;
         for (int px = 0; px < W; ++px)
         {
             const float x = geo.wave.getX() + (float) px;
-            if (hout[(size_t) px] > 0.4f)
+            if (hin[(size_t) px] > 0.4f)
             {
-                if (! run) { edgeTop.startNewSubPath (x, geo.cy - hout[(size_t) px]); edgeBot.startNewSubPath (x, geo.cy + hout[(size_t) px]); run = true; }
-                else       { edgeTop.lineTo (x, geo.cy - hout[(size_t) px]);          edgeBot.lineTo (x, geo.cy + hout[(size_t) px]); }
+                if (! run) { edgeTop.startNewSubPath (x, geo.cy - hin[(size_t) px]); edgeBot.startNewSubPath (x, geo.cy + hin[(size_t) px]); run = true; }
+                else       { edgeTop.lineTo (x, geo.cy - hin[(size_t) px]);          edgeBot.lineTo (x, geo.cy + hin[(size_t) px]); }
             }
             else run = false;
         }
-        g.setColour (outEdge.withAlpha (0.35f));
+        g.setColour (inEdge.withAlpha (0.75f));
         g.strokePath (edgeTop, juce::PathStrokeType (1.0f));
         g.strokePath (edgeBot, juce::PathStrokeType (1.0f));
 
@@ -551,50 +591,6 @@ void ScopePanel::paint (juce::Graphics& g)
     }
     g.setColour (plotBd);
     g.drawRoundedRectangle (geo.wave.reduced (0.5f), 6.0f, 1.0f);
-
-    // ---------- piste de gain ----------
-    g.setColour (plotBg);
-    g.fillRoundedRectangle (geo.gain, 6.0f);
-    {
-        juce::Graphics::ScopedSaveState ss (g);
-        g.reduceClipRegion (geo.gain.toNearestInt());
-        const float gcy = geo.gain.getCentreY();
-        const float gHalf = geo.gain.getHeight() * 0.5f - 4.0f;
-
-        g.setColour (juce::Colour (0xff1b1f26));
-        g.fillRect (geo.gain.getX(), gcy - gHalf, geo.gain.getWidth(), 1.0f);
-        g.fillRect (geo.gain.getX(), gcy + gHalf, geo.gain.getWidth(), 1.0f);
-        g.setColour (juce::Colour (0xff2a2f38));
-        g.fillRect (geo.gain.getX(), gcy, geo.gain.getWidth(), 1.0f);
-        drawMarkers (geo.gain);
-
-        juce::Path fill, line;
-        fill.startNewSubPath (geo.gain.getX(), gcy);
-        for (int px = 0; px < W; ++px)
-        {
-            const float x = geo.gain.getX() + (float) px;
-            const float y = gcy - gdbv[(size_t) px] / 12.0f * gHalf;
-            fill.lineTo (x, y);
-            if (px == 0) line.startNewSubPath (x, y); else line.lineTo (x, y);
-        }
-        fill.lineTo (geo.gain.getX() + (float) (W - 1), gcy);
-        fill.closeSubPath();
-        g.setColour (gainFill);
-        g.fillPath (fill);
-        g.setColour (gainEdge.withAlpha (0.7f));
-        g.strokePath (line, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved));
-
-        g.setColour (juce::Colours::white.withAlpha (0.18f));
-        g.fillRect (geo.gain.getRight() - 1.0f, geo.gain.getY(), 1.0f, geo.gain.getHeight());
-
-        g.setColour (faint);
-        g.setFont (font (9.0f));
-        g.drawText ("+12", juce::Rectangle<float> (geo.gain.getX() + 8.0f, geo.gain.getY() + 1.0f, 40.0f, 11.0f), juce::Justification::centredLeft);
-        g.drawText ("0", juce::Rectangle<float> (geo.gain.getX() + 8.0f, gcy - 5.0f, 40.0f, 11.0f), juce::Justification::centredLeft);
-        g.drawText ("-12 dB", juce::Rectangle<float> (geo.gain.getX() + 8.0f, geo.gain.getBottom() - 12.0f, 48.0f, 11.0f), juce::Justification::centredLeft);
-    }
-    g.setColour (plotBd);
-    g.drawRoundedRectangle (geo.gain.reduced (0.5f), 6.0f, 1.0f);
 
     // ---------- libelles de mesures ----------
     g.setColour (faint);
@@ -637,21 +633,6 @@ void ScopePanel::paint (juce::Graphics& g)
         g.fillEllipse (dot.x - rr, dot.y - rr, rr * 2.0f, rr * 2.0f);
     }
 
-    // etiquette du gain, en face de la piste de gain
-    {
-        const juce::Rectangle<float> chip (geo.wave.getRight() + 16.0f, geo.gain.getCentreY() - 10.0f, 120.0f, 20.0f);
-        const float gdb = proc.lastGainDb.load();
-        g.setColour (juce::Colour (0xff1c2027));
-        g.fillRoundedRectangle (chip, 5.0f);
-        g.setColour (juce::Colour (0xff2f3541));
-        g.drawRoundedRectangle (chip.reduced (0.5f), 5.0f, 1.0f);
-        g.setFont (font (10.0f, true));
-        g.setColour (violet);
-        g.drawText ("GAIN", chip.withTrimmedLeft (8.0f), juce::Justification::centredLeft);
-        g.setFont (font (11.0f));
-        g.setColour (text);
-        g.drawText ((gdb > 0.05f ? "+" : "") + juce::String (gdb, 1) + " dB", chip.withTrimmedRight (8.0f), juce::Justification::centredRight);
-    }
 }
 
 //==============================================================================

@@ -28,6 +28,9 @@ const juce::Colour inFill    { 0xff262d3c };
 const juce::Colour outFill   { 0xff2b6a62 };
 const juce::Colour outEdge   { 0xff4fa396 };
 const juce::Colour gainFill  { 0xff322d63 };
+const juce::Colour inEdge    { 0xffaab4d0 };
+const juce::Colour boostFill { 0xff6a5fd6 };
+const juce::Colour cutFill   { 0xff3c3870 };
 const juce::Colour gainEdge  { 0xff8a7fe0 };
 }
 
@@ -64,7 +67,7 @@ private:
     struct Line { const char* id; const char* label; juce::Colour colour; };
     struct Geometry
     {
-        juce::Rectangle<float> wave, gain, axis;
+        juce::Rectangle<float> wave, axis;
         float cy = 0, half = 1;
         std::array<float, 3> lineY {};
         std::array<juce::Rectangle<float>, 3> chip;
