@@ -48,7 +48,7 @@ jobs:
 
   release:
     needs: [macos, windows]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -61,7 +61,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" dist/*.zip \
+          gh release create "v0.1.${{ github.run_number }}" dist/*.zip \
             --repo "${{ github.repository }}" \
-            --title "Hit Leveler ${{ github.ref_name }}" \
+            --target "${{ github.sha }}" \
+            --title "Hit Leveler v0.1.${{ github.run_number }}" \
             --notes "VST3 et AU (macOS, universal), VST3 (Windows). Sur Mac, voir le README pour la premiere ouverture."
