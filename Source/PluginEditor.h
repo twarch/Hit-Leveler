@@ -2,39 +2,40 @@
 #include "PluginProcessor.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
+// Palette : surfaces plates et sombres, une seule famille de gris, couleur reservee aux trois lignes
 namespace hlcol
 {
-const juce::Colour bg        { 0xff14161a };
-const juce::Colour bgTop     { 0xff171a20 };
-const juce::Colour bgBottom  { 0xff0f1114 };
-const juce::Colour bar       { 0xff13161b };
-const juce::Colour panel     { 0xff171a20 };
-const juce::Colour border    { 0xff23272f };
-const juce::Colour control   { 0xff1a1d23 };
-const juce::Colour controlBd { 0xff2a2f38 };
-const juce::Colour controlOn { 0xff2b313c };
-const juce::Colour text      { 0xffe8ebf0 };
+const juce::Colour win       { 0xff1b1c1f };   // fond de la fenetre
+const juce::Colour display   { 0xff111214 };   // fond du scope
+const juce::Colour hair      { 0xff26272b };   // filets
+const juce::Colour hairLow   { 0xff222327 };
+const juce::Colour knobBody  { 0xff232428 };
+const juce::Colour knobTrack { 0xff303238 };
+const juce::Colour field     { 0xff131416 };
+const juce::Colour fieldBd   { 0xff2f3136 };
+const juce::Colour segOn     { 0xff2c2e33 };
+const juce::Colour popup     { 0xff1f2024 };
+const juce::Colour text      { 0xffe6e8ec };
 const juce::Colour textBright{ 0xfff4f6fa };
-const juce::Colour dim       { 0xff8a92a0 };
-const juce::Colour faint     { 0xff6f7787 };
-const juce::Colour teal      { 0xff3ee6c4 };
-const juce::Colour amber     { 0xfff5b544 };
-const juce::Colour coral     { 0xffff7a6b };
-const juce::Colour steel     { 0xff7d93c9 };
-const juce::Colour violet    { 0xffa99dff };
-const juce::Colour plotBg    { 0xff0b0d11 };
-const juce::Colour plotBd    { 0xff20242b };
-const juce::Colour inFill    { 0xff262d3c };
-const juce::Colour outFill   { 0xff2b6a62 };
-const juce::Colour outEdge   { 0xff4fa396 };
-const juce::Colour gainFill  { 0xff322d63 };
-const juce::Colour inEdge    { 0xffaab4d0 };
-const juce::Colour boostFill { 0xff6a5fd6 };
-const juce::Colour cutFill   { 0xff3c3870 };
-const juce::Colour gainEdge  { 0xff8a7fe0 };
+const juce::Colour value     { 0xffa9adb6 };   // valeurs sous les potards : un peu en retrait
+const juce::Colour dim       { 0xff8a8f98 };
+const juce::Colour faint     { 0xff7d818a };
+const juce::Colour gridText  { 0xff6b707a };
+const juce::Colour grayKnob  { 0xffaeb3bd };
+const juce::Colour logo      { 0xff3ee6c4 };
+const juce::Colour teal      { 0xff3fae99 };   // Target
+const juce::Colour amber     { 0xffcf9d4a };   // Min
+const juce::Colour coral     { 0xffcf6f64 };   // Max
+const juce::Colour red       { 0xffff5470 };   // ecoute active
+const juce::Colour chipText  { 0xff15171b };
+// forme d'onde : sombre, seul le contour de la sortie est clair
+const juce::Colour inFill    { 0xff17181b };
+const juce::Colour inEdge    { 0xff2f3136 };
+const juce::Colour outEdge   { 0xff8d93a0 };
+const juce::Colour hitMark   { 0xffe6e8ec };
 }
 
-// Potards flat, boutons, barre de redimensionnement
+// Potards plats, boutons, barre de redimensionnement
 class HitLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
@@ -47,7 +48,7 @@ public:
     void drawCornerResizer (juce::Graphics&, int w, int h, bool, bool) override;
 };
 
-// Scope : niveau avant/apres, lignes Max/Target/Min deplacables, courbe de gain
+// Scope : niveau avant/apres, lignes Max/Target/Min deplacables
 class ScopePanel : public juce::Component, private juce::Timer
 {
 public:
@@ -55,7 +56,7 @@ public:
     ~ScopePanel() override { stopTimer(); }
 
     void paint (juce::Graphics&) override;
-    void resized() override;
+    void resized() override {}
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -67,7 +68,6 @@ private:
     struct Line { const char* id; const char* label; juce::Colour colour; };
     struct Geometry
     {
-        juce::Rectangle<float> wave, axis;
         float cy = 0, half = 1;
         std::array<float, 3> lineY {};
         std::array<juce::Rectangle<float>, 3> chip;
@@ -86,10 +86,27 @@ private:
     juce::Rectangle<float> segRects[6];
     juce::TextEditor editor;
     int hover = -1, dragging = -1, editing = -1;
-    float dragStartDb = 0, dragStartY = 0, dragSign = 1.0f;
+    float dragStartDb = 0, dragStartY = 0;
     bool dragFine = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopePanel)
+};
+
+// Petit casque : ecoute du signal de detection (gris au repos, rouge quand actif)
+class ListenButton : public juce::Button
+{
+public:
+    ListenButton() : juce::Button ("listen") { setClickingTogglesState (true); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    void paintButton (juce::Graphics&, bool, bool) override;
+};
+
+// "Controls" + chevron : masque ou affiche les potards
+class ControlsToggle : public juce::Button
+{
+public:
+    ControlsToggle() : juce::Button ("controls") { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    void paintButton (juce::Graphics&, bool, bool) override;
+    bool controlsShown = true;
 };
 
 class HitLevelerAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -106,33 +123,39 @@ public:
 private:
     struct KnobCell : public juce::Component
     {
-        KnobCell (HitLevelerAudioProcessor&, const char* id, const char* caption, juce::Colour accent, bool primary);
+        KnobCell (HitLevelerAudioProcessor&, const char* id, const char* caption, juce::Colour accent, int knobSize, int cellWidth);
         void resized() override;
         juce::Label caption;
         juce::Slider slider;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
         juce::String hint;
+        int knobSize = 44;
     };
 
     struct Panel : public juce::Component
     {
-        explicit Panel (juce::String t) : title (std::move (t)) {}
+        Panel (juce::String t, bool sep) : title (std::move (t)), separator (sep) {}
         void paint (juce::Graphics&) override;
         void resized() override;
         juce::String title;
+        bool separator = true;
+        int padLeft = 20, cellWidth = 64;
         std::vector<KnobCell*> cells;
     };
 
-    KnobCell* addKnob (Panel&, const char* id, const char* caption, juce::Colour accent, bool primary, const char* hint);
+    KnobCell* addKnob (Panel&, const char* id, const char* caption, juce::Colour accent, int knobSize, int cellWidth, const char* hint);
     void timerCallback() override;
     void showPresetMenu();
     void loadPresetAndRefresh (int index);
+    void applyControlsVisibility();
 
     HitLevelerAudioProcessor& proc;
     HitLookAndFeel laf;
     ScopePanel scope;
-    Panel levelPanel { "LEVEL" }, limitPanel { "LIMITS" }, detectPanel { "DETECTION" }, timingPanel { "TIMING" };
+    Panel levelPanel { "Level", false }, limitPanel { "Limits", true }, detectPanel { "Detection", true }, timingPanel { "Timing", true };
     std::vector<std::unique_ptr<KnobCell>> cells;
+    ListenButton listenButton;
+    ControlsToggle controlsToggle;
 
     juce::TextButton prevButton { "<" }, nextButton { ">" }, presetButton, abA { "A" }, abB { "B" }, bypassButton { "Bypass" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttachment;

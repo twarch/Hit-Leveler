@@ -49,12 +49,17 @@ public:
 
     // Historique du scope, ecrit par le thread audio, lu par l'interface
     static constexpr int scopeCols = 1024;
-    std::array<std::atomic<float>, scopeCols> scopeIn {}, scopeOut {}, scopeGain {};
+    // crete positive / negative du signal de detection, entree et sortie, par colonne
+    std::array<std::atomic<float>, scopeCols> scopeIn {}, scopeInNeg {}, scopeOut {}, scopeOutNeg {}, scopeGain {};
+    std::array<std::atomic<uint8_t>, scopeCols> scopeFlag {};   // bit 0 : coup traite, bit 1 : coup ignore
     std::atomic<int> scopeWrite { 0 };
     std::atomic<float> lastPeakDb { -99.0f }, lastGainDb { 0.0f };
     std::atomic<double> scopePpq { -1.0 };          // position de lecture (noires), -1 si inconnue
     std::atomic<double> scopeBarLenPpq { 4.0 };     // longueur d'une mesure en noires
     std::atomic<int> scopeBeatsPerBar { 4 };
+
+    std::atomic<bool> listenOn { false };      // ecoute du signal de detection (non memorise)
+    bool controlsVisible = true;               // panneau de potards affiche ou masque (memorise)
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -65,7 +70,9 @@ private:
     double sampleRateHz = 44100.0;
     int currentLatency = -1;
 
-    float accIn = 0.0f, accOut = 0.0f;
+    float accIn = 0.0f, accInN = 0.0f, accOut = 0.0f, accOutN = 0.0f;
+    uint8_t accFlag = 0;
+    unsigned seenHits = 0, seenIgnored = 0;
     int accCount = 0;
 
     int currentPreset = 0;

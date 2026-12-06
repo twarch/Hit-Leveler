@@ -40,6 +40,7 @@ public:
         bufL.assign (N, 0.0f);
         bufR.assign (N, 0.0f);
         dbuf.assign (N, 0.0f);
+        xbuf.assign (N, 0.0f);
         gbuf.assign (N, 1.0f);
         reset();
         setParams (p);
@@ -55,6 +56,8 @@ public:
         std::fill (bufL.begin(), bufL.end(), 0.0f);
         std::fill (bufR.begin(), bufR.end(), 0.0f);
         std::fill (dbuf.begin(), dbuf.end(), 0.0f);
+        std::fill (xbuf.begin(), xbuf.end(), 0.0f);
+        hitCount = ignoreCount = 0;
         std::fill (gbuf.begin(), gbuf.end(), 1.0f);
     }
 
@@ -91,6 +94,7 @@ public:
     }
 
     void setBypass (bool b) { bypassed = b; }
+    void setListen (bool b) { listen = b; }      // sortie = signal de detection filtre (pour regler HP/LP a l'oreille)
     int getLatencySamples() const { return Ls; }
     float getLastPeakDb() const   { return lastPeakDb; }
     float getLastGainDb() const   { return lastGainDb; }
@@ -99,6 +103,14 @@ public:
     // Valeurs alignees sur la sortie, utiles pour le scope de l'interface
     float getScopeIn() const  { return scopeIn; }
     float getScopeOut() const { return scopeOut; }
+    // Version signee (alignee sur la sortie) : crete positive et negative du signal de detection
+    float getScopeInPos() const  { return scopeInP; }
+    float getScopeInNeg() const  { return scopeInN; }
+    float getScopeOutPos() const { return scopeOutP; }
+    float getScopeOutNeg() const { return scopeOutN; }
+    // Compteurs d'evenements, pour marquer les coups dans le scope
+    unsigned getHitCount() const    { return hitCount; }      // coups traites
+    unsigned getIgnoredCount() const { return ignoreCount; }  // coups vus mais laisses tels quels (fausse attaque, au-dessus de Max)
 
     void process (float* left, float* right, int numSamples)
     {
@@ -125,6 +137,7 @@ public:
                 hl2 += ahp * (y1 - hl2);
                 x = y1 - hl2;
             }
+            xbuf[wp] = x;
             const float d = std::fabs (x);
             dbuf[wp] = d;
 
@@ -170,6 +183,7 @@ public:
                 if (! sharpOnset)
                 {
                     state = 0;          // gain inchange (1.0), desarme jusqu'au prochain silence
+                    ++ignoreCount;
                 }
                 else
                 {
@@ -184,6 +198,7 @@ public:
                         gbuf[(wp - mc - prs + i + N) & MASK] = curG;
 
                     lastHitTick = trigTick;
+                    if (within) ++hitCount; else ++ignoreCount;
                     lastPeakDb = pkDb;
                     lastGainDb = gdb;
                     state = 2;
@@ -208,12 +223,26 @@ public:
             const float coef = (tg == 1.0f) ? cr : ca;
             gs = tg + (gs - tg) * coef;
 
-            left[s] = bufL[rp] * gs;
-            if (right != nullptr)
-                right[s] = bufR[rp] * gs;
+            const float xr = xbuf[rp];
+            if (listen)
+            {
+                left[s] = xr;
+                if (right != nullptr)
+                    right[s] = xr;
+            }
+            else
+            {
+                left[s] = bufL[rp] * gs;
+                if (right != nullptr)
+                    right[s] = bufR[rp] * gs;
+            }
 
             scopeIn  = dbuf[rp];
             scopeOut = dbuf[rp] * gs;
+            scopeInP  = std::max (xr, 0.0f);
+            scopeInN  = std::max (-xr, 0.0f);
+            scopeOutP = scopeInP * gs;
+            scopeOutN = scopeInN * gs;
 
             wp = (wp + 1) & MASK;
             ++tick;
@@ -224,13 +253,15 @@ private:
     Params p;
     double sr = 44100.0;
 
-    std::vector<float> bufL, bufR, dbuf, gbuf;
+    std::vector<float> bufL, bufR, dbuf, xbuf, gbuf;
     int wp = 0, state = 0, mc = 0, hc = 0;
     bool armed = true;
     float curG = 1.0f, gs = 1.0f, env = 0.0f, pk = 0.0f;
     float lp1 = 0, lp2 = 0, hl1 = 0, hl2 = 0;
     float lastPeakDb = -99.0f, lastGainDb = 0.0f;
-    float scopeIn = 0.0f, scopeOut = 0.0f;
+    float scopeIn = 0.0f, scopeOut = 0.0f, scopeInP = 0.0f, scopeInN = 0.0f, scopeOutP = 0.0f, scopeOutN = 0.0f;
+    unsigned hitCount = 0, ignoreCount = 0;
+    bool listen = false;
 
     float amt = 1, thrMin = 0, thrMax = 1, endThr = 0, ahp = 0, alp = 1;
     float ca = 0, cr = 0, envRel = 0, retr = 1;

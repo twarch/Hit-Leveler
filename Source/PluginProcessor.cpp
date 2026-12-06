@@ -126,7 +126,9 @@ void HitLevelerAudioProcessor::prepareToPlay (double sampleRate, int)
     dsp.setParams (readParams());
     currentLatency = dsp.getLatencySamples();
     setLatencySamples (currentLatency);
-    accIn = accOut = 0.0f;
+    accIn = accInN = accOut = accOutN = 0.0f;
+    accFlag = 0;
+    seenHits = seenIgnored = 0;
     accCount = 0;
 }
 
@@ -140,6 +142,7 @@ void HitLevelerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     dsp.setParams (readParams());
     dsp.setBypass (apvts.getRawParameterValue ("bypass")->load() > 0.5f);
+    dsp.setListen (listenOn.load());
     if (dsp.getLatencySamples() != currentLatency)
     {
         currentLatency = dsp.getLatencySamples();
@@ -177,16 +180,24 @@ void HitLevelerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     {
         dsp.process (l + i, r != nullptr ? r + i : nullptr, 1);
 
-        accIn  = juce::jmax (accIn,  dsp.getScopeIn());
-        accOut = juce::jmax (accOut, dsp.getScopeOut());
+        accIn   = juce::jmax (accIn,   dsp.getScopeInPos());
+        accInN  = juce::jmax (accInN,  dsp.getScopeInNeg());
+        accOut  = juce::jmax (accOut,  dsp.getScopeOutPos());
+        accOutN = juce::jmax (accOutN, dsp.getScopeOutNeg());
+        if (dsp.getHitCount() != seenHits)         { seenHits = dsp.getHitCount();         accFlag |= 1; }
+        if (dsp.getIgnoredCount() != seenIgnored)  { seenIgnored = dsp.getIgnoredCount();  accFlag |= 2; }
         if (++accCount >= dec)
         {
             const int w = scopeWrite.load (std::memory_order_relaxed);
             scopeIn[(size_t) w].store (accIn);
+            scopeInNeg[(size_t) w].store (accInN);
             scopeOut[(size_t) w].store (accOut);
+            scopeOutNeg[(size_t) w].store (accOutN);
+            scopeFlag[(size_t) w].store (accFlag);
             scopeGain[(size_t) w].store (dsp.getCurrentGain());
             scopeWrite.store ((w + 1) % scopeCols, std::memory_order_release);
-            accIn = accOut = 0.0f;
+            accIn = accInN = accOut = accOutN = 0.0f;
+            accFlag = 0;
             accCount = 0;
         }
     }
@@ -257,6 +268,7 @@ void HitLevelerAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("uiW", uiWidth, nullptr);
     state.setProperty ("uiH", uiHeight, nullptr);
     state.setProperty ("preset", currentPreset, nullptr);
+    state.setProperty ("ctl", controlsVisible ? 1 : 0, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -270,6 +282,7 @@ void HitLevelerAudioProcessor::setStateInformation (const void* data, int size)
             uiWidth  = juce::jlimit (900, 2400, (int) tree.getProperty ("uiW", 1120));
             uiHeight = juce::jlimit (560, 1600, (int) tree.getProperty ("uiH", 700));
             currentPreset = juce::jlimit (0, getNumPresets() - 1, (int) tree.getProperty ("preset", 0));
+            controlsVisible = (int) tree.getProperty ("ctl", 1) != 0;
             apvts.replaceState (tree);
         }
 }

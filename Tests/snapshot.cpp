@@ -43,6 +43,8 @@ int main (int argc, char** argv)
         proc.processBlock (buf, midi);
     }
 
+    // 4e argument facultatif : "hidden" pour replier les potards
+    if (argc > 4 && juce::String (argv[4]) == "hidden") proc.controlsVisible = false;
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     const int sw = argc > 2 ? std::atoi (argv[2]) : 1120, sh = argc > 3 ? std::atoi (argv[3]) : 700;
     ed->setBounds (0, 0, sw, sh);
