@@ -177,22 +177,22 @@ void HitLookAndFeel::drawCornerResizer (juce::Graphics& g, int w, int h, bool, b
 //==============================================================================
 void ListenButton::paintButton (juce::Graphics& g, bool hover, bool)
 {
-    const auto col = getToggleState() ? red : (hover ? juce::Colour (0xffb0b5be) : dim);
+    const auto col = getToggleState() ? juce::Colour (0xffe5737f) : (hover ? juce::Colour (0xffb0b5be) : dim);
     const auto r = getLocalBounds().toFloat();
-    const juce::AffineTransform t = juce::AffineTransform::scale (15.0f / 24.0f).translated (r.getCentreX() - 7.5f, r.getCentreY() - 7.5f);
+    const juce::AffineTransform t = juce::AffineTransform::scale (17.0f / 24.0f).translated (r.getCentreX() - 8.5f, r.getCentreY() - 8.5f);
 
-    juce::Path band;   // arceau : de la gauche a la droite en passant par le haut
-    band.startNewSubPath (5.0f, 15.5f);
-    band.lineTo (5.0f, 12.0f);
-    band.cubicTo (5.0f, 8.1f, 8.1f, 5.0f, 12.0f, 5.0f);
-    band.cubicTo (15.9f, 5.0f, 19.0f, 8.1f, 19.0f, 12.0f);
-    band.lineTo (19.0f, 15.5f);
+    juce::Path band;   // arceau : tombe sur l'exterieur des ecouteurs
+    band.startNewSubPath (4.4f, 15.0f);
+    band.lineTo (4.4f, 12.5f);
+    band.cubicTo (4.4f, 8.3f, 7.8f, 4.9f, 12.0f, 4.9f);
+    band.cubicTo (16.2f, 4.9f, 19.6f, 8.3f, 19.6f, 12.5f);
+    band.lineTo (19.6f, 15.0f);
     g.setColour (col);
-    g.strokePath (band, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), t);
+    g.strokePath (band, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), t);
 
     juce::Path cups;
-    cups.addRoundedRectangle (3.0f, 13.0f, 5.0f, 8.5f, 2.0f);
-    cups.addRoundedRectangle (16.0f, 13.0f, 5.0f, 8.5f, 2.0f);
+    cups.addRoundedRectangle (3.6f, 13.4f, 4.0f, 7.0f, 1.7f);
+    cups.addRoundedRectangle (16.4f, 13.4f, 4.0f, 7.0f, 1.7f);
     g.fillPath (cups, t);
 }
 
@@ -425,7 +425,7 @@ void ScopePanel::paint (juce::Graphics& g)
     const int cols = HitLevelerAudioProcessor::scopeCols;
     const int Wp = juce::jmax (2, (int) W);
     const int w0 = proc.scopeWrite.load (std::memory_order_acquire);
-    std::vector<float> iP ((size_t) Wp), iN ((size_t) Wp), oP ((size_t) Wp), oN ((size_t) Wp);
+    std::vector<float> iP ((size_t) Wp), iN ((size_t) Wp), oP ((size_t) Wp), oN ((size_t) Wp), gainDb ((size_t) Wp, 0.0f);
     for (int px = 0; px < Wp; ++px)
     {
         const int c0 = (int) ((int64_t) px * cols / Wp);
@@ -442,6 +442,8 @@ void ScopePanel::paint (juce::Graphics& g)
         auto h = [&] (float v) { return dbToHeight (juce::Decibels::gainToDecibels (v, -60.0f), geo.half); };
         iP[(size_t) px] = h (a);  iN[(size_t) px] = h (an);
         oP[(size_t) px] = h (o);  oN[(size_t) px] = h (on);
+        if (juce::jmax (a, an) > 0.0005f)
+            gainDb[(size_t) px] = juce::Decibels::gainToDecibels (juce::jmax (o, on), -90.0f) - juce::Decibels::gainToDecibels (juce::jmax (a, an), -90.0f);
     }
 
     // marqueurs de temps (mesures, temps)
@@ -507,68 +509,41 @@ void ScopePanel::paint (juce::Graphics& g)
             p.closeSubPath();
             return p;
         };
-        // bande entre deux courbes (lo < hi), la ou l'ecart depasse 0,3 px
-        auto band = [&] (juce::Path& p, const std::vector<float>& lo, const std::vector<float>& hi, float sgn)
-        {
-            int start = -1;
-            auto flush = [&] (int end)
-            {
-                if (start < 0) return;
-                p.startNewSubPath ((float) start, cy - sgn * hi[(size_t) start]);
-                for (int px = start + 1; px < end; ++px) p.lineTo ((float) px, cy - sgn * hi[(size_t) px]);
-                for (int px = end - 1; px >= start; --px) p.lineTo ((float) px, cy - sgn * lo[(size_t) px]);
-                p.closeSubPath();
-                start = -1;
-            };
-            for (int px = 0; px < Wp; ++px)
-            {
-                const bool on = hi[(size_t) px] - lo[(size_t) px] > 0.3f;
-                if (on && start < 0) start = px;
-                else if (! on) flush (px);
-            }
-            flush (Wp);
-        };
-        auto grad = [&] (juce::Colour edge, juce::Colour centre)
-        {
-            juce::ColourGradient cg (edge, 0.0f, headY, edge, 0.0f, H - headY, false);
-            cg.addColour (0.5, centre);
-            return cg;
-        };
-
-        // entree (presque la couleur du fond), sortie, puis ecart boost / cut
-        g.setColour (inFill);
+        // entree : fantome teal tres discret, sortie : remplie selon le gain applique, sans contour
+        g.setColour (juce::Colour (0xff6fb8b0).withAlpha (0.10f));
         g.fillPath (fullEnv (iP, iN));
-        g.setGradientFill (grad (juce::Colour (0xff34363c), juce::Colour (0xff202126)));
-        g.fillPath (fullEnv (oP, oN));
 
-        juce::Path boost, cut;
-        band (boost, iP, oP, 1.0f);   band (boost, iN, oN, -1.0f);
-        band (cut,   oP, iP, 1.0f);   band (cut,   oN, iN, -1.0f);
-        g.setGradientFill (grad (juce::Colour (0xff585c66), juce::Colour (0xff43464e)));
-        g.fillPath (boost);
-        g.setGradientFill (grad (juce::Colour (0xff1b1c20), juce::Colour (0xff16171a)));
-        g.fillPath (cut);
-
-        // contours : l'entree discrete, la sortie plus claire
-        auto stroke = [&] (const std::vector<float>& top, const std::vector<float>& bot, juce::Colour col, float alpha)
+        constexpr int NB = 9;
+        static const juce::Colour heat[NB] = {
+            juce::Colour (0xff203553), juce::Colour (0xff243e5c), juce::Colour (0xff27485b),
+            juce::Colour (0xff2a525c), juce::Colour (0xff2d635d), juce::Colour (0xff356e68),
+            juce::Colour (0xff3d7771), juce::Colour (0xff488078), juce::Colour (0xff538881) };
+        std::vector<int> bucket ((size_t) Wp, 4);
+        for (int px = 0; px < Wp; ++px)
         {
-            juce::Path et, eb;
-            bool run = false;
-            for (int px = 0; px < Wp; ++px)
+            const float iv = juce::jmax (iP[(size_t) px], iN[(size_t) px]);
+            const float ov = juce::jmax (oP[(size_t) px], oN[(size_t) px]);
+            if (iv < 0.4f && ov < 0.4f) { bucket[(size_t) px] = -1; continue; }   // silence
+            bucket[(size_t) px] = juce::jlimit (0, NB - 1, (int) std::lround (gainDb[(size_t) px] / 6.0f * 4.0f) + 4);
+        }
+        juce::Path paths[NB];
+        for (int i = 0; i < Wp;)
+        {
+            const int b0 = bucket[(size_t) i];
+            int j = i;
+            while (j + 1 < Wp && bucket[(size_t) (j + 1)] == b0) ++j;
+            if (b0 >= 0)
             {
-                if (top[(size_t) px] > 0.4f || bot[(size_t) px] > 0.4f)
-                {
-                    if (! run) { et.startNewSubPath ((float) px, cy - top[(size_t) px]); eb.startNewSubPath ((float) px, cy + bot[(size_t) px]); run = true; }
-                    else       { et.lineTo ((float) px, cy - top[(size_t) px]);          eb.lineTo ((float) px, cy + bot[(size_t) px]); }
-                }
-                else run = false;
+                const int e = juce::jmin (Wp - 1, j + 1);   // un pixel de recouvrement pour eviter les jours
+                auto& p = paths[b0];
+                p.startNewSubPath ((float) i, cy - oP[(size_t) i]);
+                for (int px = i + 1; px <= e; ++px) p.lineTo ((float) px, cy - oP[(size_t) px]);
+                for (int px = e; px >= i; --px) p.lineTo ((float) px, cy + oN[(size_t) px]);
+                p.closeSubPath();
             }
-            g.setColour (col.withAlpha (alpha));
-            g.strokePath (et, juce::PathStrokeType (1.0f));
-            g.strokePath (eb, juce::PathStrokeType (1.0f));
-        };
-        stroke (iP, iN, inEdge, 0.9f);
-        stroke (oP, oN, outEdge, 0.85f);
+            i = j + 1;
+        }
+        for (int k = 0; k < NB; ++k) { g.setColour (heat[k]); g.fillPath (paths[k]); }
 
         // coups : traites (triangle plein) ou ignores (triangle creux), en bas du scope
         for (int c = 0; c < cols; ++c)
@@ -676,10 +651,10 @@ void ScopePanel::paint (juce::Graphics& g)
             g.drawText (label, juce::Rectangle<float> (x, y, w + 2.0f, h), juce::Justification::centredLeft);
             x += w + 14.0f;
         };
-        item ("Input", {}, true);
-        item ("Output", juce::Colour (0xff40434b), false);
-        item ("Boost", juce::Colour (0xff585c66), false);
-        item ("Cut", juce::Colour (0xff232429), false);
+        item ("Input",  juce::Colour (0xff6fb8b0).withAlpha (0.25f), false);
+        item ("Output", juce::Colour (0xff356e68), false);
+        item ("Boost",  juce::Colour (0xff538881), false);
+        item ("Cut",    juce::Colour (0xff203553), false);
     }
 
     // ---------- etiquettes Max / Target / Min, centrees sur leur ligne ----------
@@ -812,11 +787,12 @@ void HitLevelerAudioProcessorEditor::Panel::paint (juce::Graphics&) {}
 
 void HitLevelerAudioProcessorEditor::Panel::resized()
 {
-    int x = 0;
+    int x = 0, i = 0;
     for (auto* c : cells)
     {
         c->setBounds (x, 20, cellWidth, 14 + 6 + c->knobSize + 7 + 18);
-        x += cellWidth;
+        x += cellWidth + (i == 0 ? midGap : 0);
+        ++i;
     }
 }
 
@@ -850,6 +826,7 @@ HitLevelerAudioProcessorEditor::HitLevelerAudioProcessorEditor (HitLevelerAudioP
     addAndMakeVisible (timingPanel);
     addAndMakeVisible (controlsToggle);
     detectPanel.addAndMakeVisible (listenButton);
+    detectPanel.midGap = 24;
 
     addKnob (levelPanel, "target",   "Target", 0, 62, 80, "Target: the level every detected hit is brought to.");
     addKnob (levelPanel, "minthr",   "Min",    1, 62, 80, "Min: hits quieter than this are left untouched (ghost notes, bleed).");
@@ -1038,6 +1015,18 @@ void HitLevelerAudioProcessorEditor::paint (juce::Graphics& g)
     g.setColour (quiet);
     g.drawText (latency, juce::Rectangle<int> (getWidth() - 14 - 4 - 200, 0, 200, headerH), juce::Justification::centredRight);
 
+    // traits fins entre les groupes de potards
+    if (proc.controlsVisible)
+    {
+        Panel* ps[4] = { &levelPanel, &limitPanel, &detectPanel, &timingPanel };
+        g.setColour (juce::Colours::white.withAlpha (0.06f));
+        for (int i = 0; i < 3; ++i)
+        {
+            const int x = (ps[i]->getRight() + ps[i + 1]->getX()) / 2;
+            g.fillRect (x, ps[i]->getY() + 22, 1, 104);
+        }
+    }
+
     // pied de page : filet et aide contextuelle
     const int sy = getHeight() - statusH;
     g.setColour (hair);
@@ -1074,7 +1063,7 @@ void HitLevelerAudioProcessorEditor::resized()
     int widths[4], total = 0;
     for (int i = 0; i < 4; ++i)
     {
-        widths[i] = (int) panels[i]->cells.size() * panels[i]->cellWidth;
+        widths[i] = (int) panels[i]->cells.size() * panels[i]->cellWidth + panels[i]->midGap;
         total += widths[i];
     }
     const int avail = W - 48;
@@ -1085,7 +1074,10 @@ void HitLevelerAudioProcessorEditor::resized()
         panels[i]->setBounds (px, top, widths[i], controlsH - 4);
         px += widths[i] + gap;
     }
-    listenButton.setBounds (detectPanel.getWidth() - 22, 0, 22, 18);
+    {
+        const int kS = detectPanel.cells.empty() ? 50 : detectPanel.cells[0]->knobSize;
+        listenButton.setBounds (detectPanel.cellWidth + detectPanel.midGap / 2 - 11, 20 + 14 + 6 + kS / 2 - 11, 22, 22);
+    }
 
     aboutPanel.setBounds (24, 56, 340, 300);
     resizer.setBounds (W - 20, H - 22, 16, 16);

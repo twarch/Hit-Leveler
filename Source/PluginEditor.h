@@ -158,6 +158,7 @@ private:
         void paint (juce::Graphics&) override;
         void resized() override;
         int cellWidth = 64;
+        int midGap = 0;   // espace apres la 1re cellule (ecoute entre HP et LP)
         std::vector<KnobCell*> cells;
     };
 
