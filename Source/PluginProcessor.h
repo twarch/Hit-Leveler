@@ -41,6 +41,7 @@ public:
     int getCurrentPreset() const { return currentPreset; }
     void selectAB (int slot);
     int getABSlot() const { return abSlot; }
+    void copyAB();                               // copie le reglage actif vers l'autre slot
 
     // --- taille de la fenetre, memorisee dans l'etat ---
     int uiWidth = 1120, uiHeight = 700;
@@ -59,6 +60,7 @@ public:
     std::atomic<int> scopeBeatsPerBar { 4 };
 
     std::atomic<bool> listenOn { false };      // ecoute du signal de detection (non memorise)
+    int accentIndex = 0;                       // couleur d'accent de l'interface (memorisee)
     bool controlsVisible = true;               // panneau de potards affiche ou masque (memorise)
 
 private:

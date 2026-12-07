@@ -4,12 +4,13 @@ using namespace hlcol;
 
 namespace
 {
-constexpr int headerH = 48;
+constexpr int headerH = 52;
 constexpr int toggleH = 18;
-constexpr int statusH = 28;
+constexpr int statusH = 32;
 constexpr int controlsH = 148;
 constexpr float headY = 28.0f;      // marge en haut du scope : la ligne Max (0 dB) est a cette hauteur
 constexpr float chipH = 18.0f;
+constexpr float segGap = 2.0f;
 constexpr float segValues[6] = { 0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f };
 const char* segLabels[6] = { "1/4", "1/2", "1", "2", "4", "8" };
 
@@ -46,12 +47,12 @@ HitLookAndFeel::HitLookAndFeel()
     setColour (juce::Label::textColourId, value);
     setColour (juce::PopupMenu::backgroundColourId, popup);
     setColour (juce::PopupMenu::textColourId, text);
-    setColour (juce::PopupMenu::highlightedBackgroundColourId, segOn);
-    setColour (juce::PopupMenu::highlightedTextColourId, textBright);
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, juce::Colours::white.withAlpha (0.08f));
+    setColour (juce::PopupMenu::highlightedTextColourId, text);
     setColour (juce::TextEditor::backgroundColourId, display);
     setColour (juce::TextEditor::textColourId, textBright);
     setColour (juce::TextEditor::outlineColourId, fieldBd);
-    setColour (juce::TextEditor::focusedOutlineColourId, grayKnob);
+    setColour (juce::TextEditor::focusedOutlineColourId, dim);
     setColour (juce::TextEditor::highlightColourId, segOn);
     setColour (juce::CaretComponent::caretColourId, textBright);
 }
@@ -59,79 +60,53 @@ HitLookAndFeel::HitLookAndFeel()
 juce::Label* HitLookAndFeel::createSliderTextBox (juce::Slider& s)
 {
     auto* l = LookAndFeel_V4::createSliderTextBox (s);
-    l->setFont (font (11.0f));
+    l->setFont (font (12.0f));
     l->setJustificationType (juce::Justification::centred);
     return l;
 }
 
+// potard : disque cercle, arc d'accent fin depuis le minimum (un point a zero), pas d'aiguille
 void HitLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
-                                       float startAngle, float endAngle, juce::Slider& s)
+                                       float, float, juce::Slider& s)
 {
     const float size = (float) (int) s.getProperties().getWithDefault ("size", 44);
-    const float d = juce::jmin (size, (float) juce::jmin (w, h));
-    const auto c = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).getCentre();
-    const float r = d * 0.5f - 2.0f;
-    const float body = d * 0.5f - 7.0f;
-    const float angle = startAngle + pos * (endAngle - startAngle);
-    const auto accent = s.findColour (juce::Slider::rotarySliderFillColourId);
+    const float d = juce::jmin (size, (float) w);
+    const float u = d / 120.0f;
+    const float cx = (float) x + (float) w * 0.5f, cy = (float) y + d * 0.5f;
+    (void) h;
+    const int tint = (int) s.getProperties().getWithDefault ("tint", 0);
+    const auto col = tint == 1 ? amber : (tint == 2 ? coral : accent);
 
+    const float body = 57.0f * u, r = 49.5f * u;
     g.setColour (knobBody);
-    g.fillEllipse (c.x - body, c.y - body, body * 2.0f, body * 2.0f);
+    g.fillEllipse (cx - body, cy - body, body * 2.0f, body * 2.0f);
+    g.setColour (knobRing);
+    g.drawEllipse (cx - body, cy - body, body * 2.0f, body * 2.0f, juce::jmax (1.1f, 1.5f * u));
 
-    juce::Path track;
-    track.addCentredArc (c.x, c.y, r, r, 0.0f, startAngle, endAngle, true);
-    g.setColour (knobTrack);
-    g.strokePath (track, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    if (pos > 0.01f)
+    const float a0 = juce::degreesToRadians (-135.0f), a1 = juce::degreesToRadians (-135.0f + pos * 270.0f);
+    g.setColour (col);
+    if (pos <= 0.01f)
     {
-        juce::Path val;
-        val.addCentredArc (c.x, c.y, r, r, 0.0f, startAngle, angle, true);
-        g.setColour (accent);
-        g.strokePath (val, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        const float dr = juce::jmax (1.4f, 1.5f * u);
+        g.fillEllipse (cx + r * std::sin (a0) - dr, cy - r * std::cos (a0) - dr, dr * 2.0f, dr * 2.0f);
     }
-
-    juce::Path p;
-    p.startNewSubPath (0.0f, -body * 0.35f);
-    p.lineTo (0.0f, -body * 0.92f);
-    g.setColour (juce::Colour (0xffeceef2));
-    g.strokePath (p, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
-                  juce::AffineTransform::rotation (angle).translated (c.x, c.y));
+    else
+    {
+        juce::Path p;
+        p.addCentredArc (cx, cy, r, r, 0.0f, a0, a1, true);
+        g.strokePath (p, juce::PathStrokeType (juce::jmax (2.0f, 3.0f * u), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
 }
 
 void HitLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool hover, bool down)
 {
-    const auto style = styleOf (b);
-    auto r = b.getLocalBounds().toFloat().reduced (0.5f);
-    if (style == "arrow")
-        return;
-    if (style == "seg")
+    // boutons "fantomes" : rien au repos, un voile blanc au survol
+    if (styleOf (b) == "plain") return;
+    if (hover || down)
     {
-        if (b.getToggleState())
-        {
-            g.setColour (segOn);
-            g.fillRect (b.getLocalBounds());
-        }
-        else if (hover || down)
-        {
-            g.setColour (segOn.withAlpha (0.5f));
-            g.fillRect (b.getLocalBounds());
-        }
-        return;
+        g.setColour (juce::Colours::white.withAlpha (down ? 0.10f : 0.06f));
+        g.fillRoundedRectangle (b.getLocalBounds().toFloat(), 4.0f);
     }
-    if (style == "field")
-    {
-        g.setColour (hover || down ? field.brighter (0.06f) : field);
-        g.fillRoundedRectangle (r, 4.0f);
-    }
-    else if (hover || down)
-    {
-        g.setColour (segOn.withAlpha (0.6f));
-        g.fillRoundedRectangle (r, 4.0f);
-    }
-    const bool bypassOn = b.getButtonText() == "Bypass" && b.getToggleState();
-    g.setColour (bypassOn ? amber.withAlpha (0.7f) : fieldBd);
-    g.drawRoundedRectangle (r, 4.0f, 1.0f);
 }
 
 void HitLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool hover, bool)
@@ -139,21 +114,19 @@ void HitLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, boo
     const auto style = styleOf (b);
     const auto r = b.getLocalBounds().toFloat();
     const float cx = r.getCentreX(), cy = r.getCentreY();
-
-    if (style == "arrow")
+    auto tri = [&] (float dir)
     {
-        const float dir = b.getButtonText() == "<" ? -1.0f : 1.0f;
         juce::Path p;
-        p.startNewSubPath (cx - dir * 2.5f, cy - 5.0f);
-        p.lineTo (cx + dir * 2.5f, cy);
-        p.lineTo (cx - dir * 2.5f, cy + 5.0f);
+        p.addTriangle (cx - dir * 2.5f, cy - 3.5f, cx - dir * 2.5f, cy + 3.5f, cx + dir * 3.0f, cy);
         g.setColour (hover ? text : dim);
-        g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        return;
-    }
+        g.fillPath (p);
+    };
+
+    if (style == "arrow")  { tri (b.getButtonText() == "<" ? -1.0f : 1.0f); return; }
+    if (style == "copy")   { tri (b.getToggleState() ? -1.0f : 1.0f); return; }
     if (style == "field")
     {
-        g.setFont (font (12.0f));
+        g.setFont (font (13.0f));
         g.setColour (text);
         g.drawText (b.getButtonText(), r.withTrimmedLeft (10.0f).withTrimmedRight (26.0f), juce::Justification::centredLeft);
         juce::Path p;
@@ -165,26 +138,40 @@ void HitLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, boo
         g.strokePath (p, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         return;
     }
-    if (style == "seg")
+    if (style == "ab")
     {
-        const bool on = b.getToggleState();
-        g.setFont (font (11.0f, on));
-        g.setColour (on ? textBright : dim);
+        g.setFont (font (13.0f, true));
+        g.setColour (b.getToggleState() ? accent : text);
         g.drawText (b.getButtonText(), b.getLocalBounds(), juce::Justification::centred);
         return;
     }
-    const bool bypassOn = b.getButtonText() == "Bypass" && b.getToggleState();
+    if (style == "power")
+    {
+        juce::Path p;
+        p.addCentredArc (cx, cy + 0.5f, 6.2f, 6.2f, 0.0f, juce::degreesToRadians (35.0f), juce::degreesToRadians (325.0f), true);
+        p.startNewSubPath (cx, cy - 8.0f);
+        p.lineTo (cx, cy - 1.0f);
+        g.setColour (b.getToggleState() ? accent : dim);
+        g.strokePath (p, juce::PathStrokeType (1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        return;
+    }
+    if (style == "title")
+    {
+        g.setFont (font (14.0f, true));
+        g.setColour (hover ? text : title);
+        g.drawText (b.getButtonText(), b.getLocalBounds(), juce::Justification::centredLeft);
+        return;
+    }
     g.setFont (font (11.0f));
-    g.setColour (bypassOn ? amber : juce::Colour (0xffc4c8d0));
+    g.setColour (text);
     g.drawText (b.getButtonText(), b.getLocalBounds(), juce::Justification::centred);
 }
 
-void HitLookAndFeel::drawCornerResizer (juce::Graphics& g, int w, int h, bool over, bool dragging)
+void HitLookAndFeel::drawCornerResizer (juce::Graphics& g, int w, int h, bool, bool)
 {
-    g.setColour ((over || dragging) ? dim : juce::Colour (0xff5d616b));
-    const float ox = (float) w - 14.0f, oy = (float) h - 14.0f;
-    g.drawLine (ox + 12.0f, oy + 4.0f, ox + 4.0f, oy + 12.0f, 1.2f);
-    g.drawLine (ox + 12.0f, oy + 8.0f, ox + 8.0f, oy + 12.0f, 1.2f);
+    g.setColour (juce::Colours::white.withAlpha (0.22f));
+    g.drawLine ((float) w - 4.0f, (float) h - 12.0f, (float) w - 12.0f, (float) h - 4.0f, 1.4f);
+    g.drawLine ((float) w - 4.0f, (float) h - 8.0f, (float) w - 8.0f, (float) h - 4.0f, 1.4f);
 }
 
 //==============================================================================
@@ -234,7 +221,7 @@ void ControlsToggle::paintButton (juce::Graphics& g, bool hover, bool)
 //==============================================================================
 const std::array<ScopePanel::Line, 3> ScopePanel::lines = {{
     { "maxthr", "MAX",    coral },
-    { "target", "TARGET", teal  },
+    { "target", "TARGET", kAccents[0] },   // la couleur reelle de Target suit l'accent (lineColour)
     { "minthr", "MIN",    amber }
 }};
 
@@ -400,8 +387,8 @@ void ScopePanel::mouseDoubleClick (const juce::MouseEvent& e)
 void ScopePanel::showEditor (int i, const Geometry& g)
 {
     editing = i;
-    editor.setColour (juce::TextEditor::outlineColourId, lines[(size_t) i].colour);
-    editor.setColour (juce::TextEditor::focusedOutlineColourId, lines[(size_t) i].colour);
+    editor.setColour (juce::TextEditor::outlineColourId, lineColour (i));
+    editor.setColour (juce::TextEditor::focusedOutlineColourId, lineColour (i));
     editor.setBounds (g.chip[(size_t) i].toNearestInt());
     editor.setText (juce::String (getDb (i), 1), false);
     editor.setVisible (true);
@@ -609,7 +596,7 @@ void ScopePanel::paint (juce::Graphics& g)
         for (int i = 0; i < 3; ++i)
         {
             const bool active = (hover == i || dragging == i);
-            const auto col = lines[(size_t) i].colour;
+            const auto col = lineColour (i);
             const float y = std::round (geo.lineY[(size_t) i]);
             g.setColour (col.withAlpha (active ? 1.0f : 0.8f));
             g.fillRect (0.0f, y, W, 1.0f);
@@ -655,23 +642,20 @@ void ScopePanel::paint (juce::Graphics& g)
         const float barsW = textWidth (font (11.0f), "bars");
         const float segW = 30.0f, segH = 20.0f, sy = 6.0f;
         const float segsRight = right - barsW - 8.0f;
-        const float segsLeft = segsRight - 6.0f * segW;
+        const float segsLeft = segsRight - 6.0f * segW - 5.0f * segGap;
         g.setFont (font (11.0f));
         g.setColour (dim);
         g.drawText ("bars", juce::Rectangle<float> (right - barsW - 2.0f, sy, barsW + 2.0f, segH), juce::Justification::centredRight);
         g.drawText ("Scope", juce::Rectangle<float> (segsLeft - 52.0f, sy, 46.0f, segH), juce::Justification::centredRight);
         for (int k = 0; k < 6; ++k)
         {
-            juce::Rectangle<float> r (segsLeft + (float) k * segW, sy, segW, segH);
+            juce::Rectangle<float> r (segsLeft + (float) k * (segW + segGap), sy, segW, segH);
             segRects[k] = r;
             const bool on = std::abs (cur - segValues[k]) < 0.001f;
-            if (on)
-            {
-                g.setColour (segOn);
-                g.fillRoundedRectangle (r, 3.0f);
-            }
-            g.setColour (on ? textBright : dim);
-            g.setFont (font (11.0f, on));
+            g.setColour (on ? segOn : segOff);
+            g.fillRoundedRectangle (r, 4.0f);
+            g.setColour (on ? accent : dim);
+            g.setFont (font (11.0f, true));
             g.drawText (segLabels[k], r, juce::Justification::centred);
         }
     }
@@ -701,7 +685,7 @@ void ScopePanel::paint (juce::Graphics& g)
     // ---------- etiquettes Max / Target / Min, centrees sur leur ligne ----------
     for (int i = 0; i < 3; ++i)
     {
-        const auto col = lines[(size_t) i].colour;
+        const auto col = lineColour (i);
         const auto chip = geo.chip[(size_t) i];
         const bool active = (hover == i || dragging == i);
         g.setColour (active ? col.brighter (0.12f) : col);
@@ -715,21 +699,97 @@ void ScopePanel::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+AboutPanel::AboutPanel() { setInterceptsMouseClicks (true, false); }
+
+void AboutPanel::paint (juce::Graphics& g)
+{
+    auto b = getLocalBounds().toFloat().reduced (1.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.25f));
+    g.fillRoundedRectangle (b.translated (0.0f, 6.0f).expanded (2.0f), 10.0f);
+    g.setColour (popup);
+    g.fillRoundedRectangle (b, 8.0f);
+    g.setColour (panelBd);
+    g.drawRoundedRectangle (b, 8.0f, 1.0f);
+
+    // logo : arc ouvert, trois coups et la ligne de cible en pointilles
+    g.setColour (accent);
+    const float ox = 20.0f, oy = 22.0f, sc = 52.0f / 28.0f;
+    juce::Path arc;
+    arc.addCentredArc (ox + 14.0f * sc, oy + 14.0f * sc, 11.0f * sc, 11.0f * sc, 0.0f, juce::degreesToRadians (-30.0f), juce::degreesToRadians (270.0f) + 0.0f, true);
+    g.strokePath (arc, juce::PathStrokeType (1.6f * sc, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    for (float bx : { 9.5f, 14.0f, 18.5f })
+    {
+        const float top = bx == 14.0f ? 9.5f : 12.0f, bot = bx == 14.0f ? 19.0f : 16.5f;
+        g.drawLine (ox + bx * sc, oy + top * sc, ox + bx * sc, oy + bot * sc, 1.6f * sc);
+    }
+
+    g.setColour (text);
+    g.setFont (font (22.0f, true));
+    g.drawText ("Hit Leveler", 84, 24, 240, 28, juce::Justification::centredLeft, false);
+    g.setColour (dim);
+    g.setFont (font (12.0f));
+    g.drawText ("Per-hit leveler for drums", 84, 54, 240, 16, juce::Justification::centredLeft, false);
+
+    auto row = [&] (const char* k, const juce::String& v, int y)
+    {
+        g.setColour (dim);
+        g.setFont (font (13.0f));
+        g.drawText (k, 20, y, 90, 18, juce::Justification::centredLeft, false);
+        g.setColour (text);
+        g.drawText (v, 110, y, 210, 18, juce::Justification::centredLeft, false);
+    };
+    row ("Version", JucePlugin_VersionString, 92);
+    row ("Developer", juce::String::fromUTF8 ("Ga\xc3\xabtan Bonnard"), 118);
+    row ("Formats", "VST3, AU", 144);
+
+    g.setColour (dim);
+    g.setFont (font (11.0f));
+    g.drawText ("ACCENT", 20, 186, 100, 14, juce::Justification::centredLeft, false);
+    g.drawText ("WINDOW SIZE", 20, 238, 120, 14, juce::Justification::centredLeft, false);
+    for (int i = 0; i < 6; ++i)
+    {
+        const auto r = juce::Rectangle<float> (20.0f + 36.0f * (float) i, 204.0f, 30.0f, 30.0f).reduced (2.0f);
+        g.setColour (kAccents[i]);
+        g.fillEllipse (r.reduced (3.0f));
+        if (i == accentIndex) { g.setColour (text); g.drawEllipse (r, 2.0f); }
+    }
+    for (int i = 0; i < 5; ++i)
+    {
+        const auto r = juce::Rectangle<float> (20.0f + 60.0f * (float) i, 258.0f, 52.0f, 28.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.0f));
+        g.setFont (font (12.0f));
+        g.setColour (text);
+        g.drawText (juce::String (sizePct[i]) + "%", r, juce::Justification::centred, false);
+    }
+}
+
+void AboutPanel::mouseDown (const juce::MouseEvent& e)
+{
+    for (int i = 0; i < 6; ++i)
+        if (juce::Rectangle<int> (20 + 36 * i, 204, 30, 30).contains (e.getPosition()) && onAccent)
+            onAccent (i);
+    for (int i = 0; i < 5; ++i)
+        if (juce::Rectangle<int> (20 + 60 * i, 258, 52, 28).contains (e.getPosition()) && onSize)
+            onSize (sizePct[i]);
+}
+
+//==============================================================================
 HitLevelerAudioProcessorEditor::KnobCell::KnobCell (HitLevelerAudioProcessor& p, const char* id, const char* cap,
-                                                    juce::Colour accent, int size, int)
+                                                    int tint, int size, int)
     : knobSize (size)
 {
-    caption.setText (cap, juce::dontSendNotification);
+    caption.setText (juce::String (cap).toUpperCase(), juce::dontSendNotification);
     caption.setJustificationType (juce::Justification::centred);
-    caption.setFont (font (10.5f));
-    caption.setColour (juce::Label::textColourId, faint);
+    caption.setFont (font (10.0f));
+    caption.setBorderSize (juce::BorderSize<int> (0));
+    caption.setColour (juce::Label::textColourId, dim);
     addAndMakeVisible (caption);
 
     slider.getProperties().set ("size", size);
+    slider.getProperties().set ("tint", tint);
     slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 16);
+    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 18);
     slider.setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);
-    slider.setColour (juce::Slider::rotarySliderFillColourId, accent);
     slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     slider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
     slider.setColour (juce::Slider::textBoxTextColourId, value);
@@ -742,43 +802,34 @@ HitLevelerAudioProcessorEditor::KnobCell::KnobCell (HitLevelerAudioProcessor& p,
 void HitLevelerAudioProcessorEditor::KnobCell::resized()
 {
     auto r = getLocalBounds();
-    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, juce::jmin (70, getWidth()), 16);
-    slider.setBounds (r.removeFromTop (knobSize + 4 + 16));
     caption.setBounds (r.removeFromTop (14));
+    r.removeFromTop (6);
+    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, juce::jmin (70, getWidth()), 18);
+    slider.setBounds (r.removeFromTop (knobSize + 7 + 18));
 }
 
-void HitLevelerAudioProcessorEditor::Panel::paint (juce::Graphics& g)
-{
-    if (separator)
-    {
-        g.setColour (hair);
-        g.fillRect (0, 0, 1, getHeight());
-    }
-    g.setColour (dim);
-    g.setFont (font (11.0f));
-    g.drawText (title, padLeft, 8, 120, 14, juce::Justification::centredLeft);
-}
+void HitLevelerAudioProcessorEditor::Panel::paint (juce::Graphics&) {}
 
 void HitLevelerAudioProcessorEditor::Panel::resized()
 {
-    int x = padLeft;
+    int x = 0;
     for (auto* c : cells)
     {
-        c->setBounds (x, 32, cellWidth, c->knobSize + 4 + 16 + 14);
+        c->setBounds (x, 20, cellWidth, 14 + 6 + c->knobSize + 7 + 18);
         x += cellWidth;
     }
 }
 
 HitLevelerAudioProcessorEditor::KnobCell* HitLevelerAudioProcessorEditor::addKnob (Panel& panelRef, const char* id, const char* cap,
-                                                                                    juce::Colour accent, int knobSize, int cellWidth,
+                                                                                    int tint, int knobSize, int cellWidth,
                                                                                     const char* hint)
 {
-    auto cell = std::make_unique<KnobCell> (proc, id, cap, accent, knobSize, cellWidth);
+    auto cell = std::make_unique<KnobCell> (proc, id, cap, tint, knobSize, cellWidth);
     cell->hint = hint;
     cell->addMouseListener (this, true);
     auto* raw = cell.get();
     panelRef.cellWidth = cellWidth;
-    raw->slider.setLookAndFeel (&laf);   // la boite de texte est creee avec notre style des maintenant (police 11)
+    raw->slider.setLookAndFeel (&laf);
     panelRef.addAndMakeVisible (raw);
     panelRef.cells.push_back (raw);
     cells.push_back (std::move (cell));
@@ -790,6 +841,7 @@ HitLevelerAudioProcessorEditor::HitLevelerAudioProcessorEditor (HitLevelerAudioP
 {
     setLookAndFeel (&laf);
     hintText = idleHint;
+    hlcol::accent = kAccents[juce::jlimit (0, 5, p.accentIndex)];
 
     addAndMakeVisible (scope);
     addAndMakeVisible (levelPanel);
@@ -798,33 +850,35 @@ HitLevelerAudioProcessorEditor::HitLevelerAudioProcessorEditor (HitLevelerAudioP
     addAndMakeVisible (timingPanel);
     addAndMakeVisible (controlsToggle);
     detectPanel.addAndMakeVisible (listenButton);
-    levelPanel.padLeft = 8;
 
-    addKnob (levelPanel, "target",   "Target", teal,     56, 76, "Target: the level every detected hit is brought to.");
-    addKnob (levelPanel, "minthr",   "Min",    amber,    56, 76, "Min: hits quieter than this are left untouched (ghost notes, bleed).");
-    addKnob (levelPanel, "maxthr",   "Max",    coral,    56, 76, "Max: hits louder than this are left untouched.");
-    addKnob (levelPanel, "amount",   "Amount", grayKnob, 56, 76, "Amount: how far each hit is moved toward the target (0 = off, 100 % = exact).");
+    addKnob (levelPanel, "target",   "Target", 0, 62, 80, "Target: the level every detected hit is brought to.");
+    addKnob (levelPanel, "minthr",   "Min",    1, 62, 80, "Min: hits quieter than this are left untouched (ghost notes, bleed).");
+    addKnob (levelPanel, "maxthr",   "Max",    2, 62, 80, "Max: hits louder than this are left untouched.");
+    addKnob (levelPanel, "amount",   "Amount", 0, 62, 80, "Amount: how far each hit is moved toward the target (0 = off, 100 % = exact).");
 
-    addKnob (limitPanel, "maxboost", "Boost",  grayKnob, 44, 64, "Boost: the most gain a quiet hit can receive.");
-    addKnob (limitPanel, "maxcut",   "Cut",    grayKnob, 44, 64, "Cut: the most gain a loud hit can lose.");
+    addKnob (limitPanel, "maxboost", "Boost",  0, 50, 70, "Boost: the most gain a quiet hit can receive.");
+    addKnob (limitPanel, "maxcut",   "Cut",    0, 50, 70, "Cut: the most gain a loud hit can lose.");
 
-    addKnob (detectPanel, "dethp",   "HP",     grayKnob, 44, 64, "Detect HP: high-pass on the detection signal only, the audio is not filtered. Off at the minimum.");
-    addKnob (detectPanel, "detlp",   "LP",     grayKnob, 44, 64, "Detect LP: low-pass on the detection signal only, the audio is not filtered. Off at the maximum.");
+    addKnob (detectPanel, "dethp",   "HP",     0, 50, 70, "Detect HP: high-pass on the detection signal only, the audio is not filtered. Off at the minimum.");
+    addKnob (detectPanel, "detlp",   "LP",     0, 50, 70, "Detect LP: low-pass on the detection signal only, the audio is not filtered. Off at the maximum.");
 
-    addKnob (timingPanel, "attack",  "Attack",    grayKnob, 40, 60, "Attack: how fast the gain moves into a hit.");
-    addKnob (timingPanel, "release", "Release",   grayKnob, 40, 60, "Release: how fast the gain returns to 0 dB after a hit.");
-    addKnob (timingPanel, "look",    "Lookahead", grayKnob, 40, 60, "Lookahead: the delay used to see each hit coming. This is the plugin latency.");
-    addKnob (timingPanel, "window",  "Window",    grayKnob, 40, 60, "Window: how long after a hit starts its peak is measured.");
-    addKnob (timingPanel, "hold",    "Hold",      grayKnob, 40, 60, "Hold: the longest time one gain value is kept on a hit.");
-    addKnob (timingPanel, "retrig",  "Retrig",    grayKnob, 40, 60, "Retrigger: how much louder a new hit must be to count as a new one during a decay.");
+    addKnob (timingPanel, "attack",  "Attack",    0, 44, 64, "Attack: how fast the gain moves into a hit.");
+    addKnob (timingPanel, "release", "Release",   0, 44, 64, "Release: how fast the gain returns to 0 dB after a hit.");
+    addKnob (timingPanel, "look",    "Lookahead", 0, 44, 64, "Lookahead: the delay used to see each hit coming. This is the plugin latency.");
+    addKnob (timingPanel, "window",  "Window",    0, 44, 64, "Window: how long after a hit starts its peak is measured.");
+    addKnob (timingPanel, "hold",    "Hold",      0, 44, 64, "Hold: the longest time one gain value is kept on a hit.");
+    addKnob (timingPanel, "retrig",  "Retrig",    0, 44, 64, "Retrigger: how much louder a new hit must be to count as a new one during a decay.");
 
+    aboutButton.getProperties().set ("style", "title");
     for (auto* b : { &prevButton, &nextButton }) b->getProperties().set ("style", "arrow");
     presetButton.getProperties().set ("style", "field");
-    for (auto* b : { &abA, &abB }) b->getProperties().set ("style", "seg");
-    bypassButton.getProperties().set ("style", "outline");
-    for (auto* b : { &prevButton, &nextButton, &presetButton, &abA, &abB, &bypassButton })
+    for (auto* b : { &abA, &abB }) b->getProperties().set ("style", "ab");
+    abCopy.getProperties().set ("style", "copy");
+    bypassButton.getProperties().set ("style", "power");
+    for (auto* b : { &aboutButton, &prevButton, &nextButton, &presetButton, &abA, &abCopy, &abB, &bypassButton })
         addAndMakeVisible (b);
 
+    aboutButton.onClick = [this] { aboutPanel.setVisible (! aboutPanel.isVisible()); if (aboutPanel.isVisible()) aboutPanel.toFront (false); };
     presetButton.setButtonText (proc.getPresetName (proc.getCurrentPreset()));
     presetButton.onClick = [this] { showPresetMenu(); };
     prevButton.onClick = [this] { loadPresetAndRefresh ((proc.getCurrentPreset() - 1 + proc.getNumPresets()) % proc.getNumPresets()); };
@@ -836,8 +890,11 @@ HitLevelerAudioProcessorEditor::HitLevelerAudioProcessorEditor (HitLevelerAudioP
     abB.setRadioGroupId (101);
     abA.setToggleState (proc.getABSlot() == 0, juce::dontSendNotification);
     abB.setToggleState (proc.getABSlot() == 1, juce::dontSendNotification);
-    abA.onClick = [this] { if (abA.getToggleState()) proc.selectAB (0); };
-    abB.onClick = [this] { if (abB.getToggleState()) proc.selectAB (1); };
+    abA.onClick = [this] { if (abA.getToggleState()) proc.selectAB (0); abCopy.setToggleState (false, juce::dontSendNotification); abCopy.repaint(); };
+    abB.onClick = [this] { if (abB.getToggleState()) proc.selectAB (1); abCopy.setToggleState (true, juce::dontSendNotification); abCopy.repaint(); };
+    abCopy.setToggleState (proc.getABSlot() == 1, juce::dontSendNotification);
+    abCopy.onClick = [this] { proc.copyAB(); };
+    abCopy.setTooltip ("Copy the active setting (A or B) to the other slot");
 
     bypassButton.setClickingTogglesState (true);
     bypassAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "bypass", bypassButton);
@@ -855,11 +912,16 @@ HitLevelerAudioProcessorEditor::HitLevelerAudioProcessorEditor (HitLevelerAudioP
     };
     controlsToggle.addMouseListener (this, false);
 
-    constrainer.setSizeLimits (1100, 600, 2000, 1300);
+    addChildComponent (aboutPanel);
+    aboutPanel.accentIndex = proc.accentIndex;
+    aboutPanel.onAccent = [this] (int i) { proc.accentIndex = i; applyAccent(); };
+    aboutPanel.onSize = [this] (int pct) { setSize ((int) std::lround (1120 * pct / 100.0), (int) std::lround (700 * pct / 100.0)); };
+
+    constrainer.setSizeLimits (900, 560, 2400, 1600);
     setConstrainer (&constrainer);
     setResizable (true, false);
     addAndMakeVisible (resizer);
-    setSize (juce::jlimit (1100, 2000, proc.uiWidth), juce::jlimit (600, 1300, proc.uiHeight));
+    setSize (juce::jlimit (900, 2400, proc.uiWidth), juce::jlimit (560, 1600, proc.uiHeight));
     applyControlsVisibility();
     startTimerHz (10);
 }
@@ -867,7 +929,23 @@ HitLevelerAudioProcessorEditor::HitLevelerAudioProcessorEditor (HitLevelerAudioP
 HitLevelerAudioProcessorEditor::~HitLevelerAudioProcessorEditor()
 {
     proc.listenOn.store (false);
+    for (auto& c : cells) c->slider.setLookAndFeel (nullptr);
     setLookAndFeel (nullptr);
+}
+
+void HitLevelerAudioProcessorEditor::applyAccent()
+{
+    hlcol::accent = kAccents[juce::jlimit (0, 5, proc.accentIndex)];
+    aboutPanel.accentIndex = proc.accentIndex;
+    repaint();
+}
+
+void HitLevelerAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
+{
+    // un clic en dehors du panneau About le referme
+    if (aboutPanel.isVisible() && e.originalComponent != &aboutButton
+        && ! aboutPanel.getBounds().contains (e.getEventRelativeTo (this).getPosition()))
+        aboutPanel.setVisible (false);
 }
 
 void HitLevelerAudioProcessorEditor::applyControlsVisibility()
@@ -886,6 +964,9 @@ void HitLevelerAudioProcessorEditor::timerCallback()
     repaint (0, 0, getWidth(), headerH);
     const auto name = proc.getPresetName (proc.getCurrentPreset());
     if (presetButton.getButtonText() != name) presetButton.setButtonText (name);
+    abA.setToggleState (proc.getABSlot() == 0, juce::dontSendNotification);
+    abB.setToggleState (proc.getABSlot() == 1, juce::dontSendNotification);
+    abCopy.setToggleState (proc.getABSlot() == 1, juce::dontSendNotification);
 }
 
 void HitLevelerAudioProcessorEditor::showPresetMenu()
@@ -933,37 +1014,37 @@ void HitLevelerAudioProcessorEditor::mouseExit (const juce::MouseEvent&)
 
 void HitLevelerAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (win);
+    g.setGradientFill (juce::ColourGradient (winTop, 0.0f, 0.0f, winBot, 0.0f, (float) getHeight(), false));
+    g.fillAll();
 
-    // logo et titre
-    g.setColour (logo);
-    const float lx = 16.0f, ly = 17.0f;
-    const float xs[4] = { 2.0f, 6.0f, 10.0f, 14.0f };
-    const float y0[4] = { 5.0f, 2.0f, 4.0f, 6.0f }, y1[4] = { 9.0f, 12.0f, 10.0f, 8.0f };
-    for (int i = 0; i < 4; ++i)
-        g.drawLine (lx + xs[i], ly + y0[i], lx + xs[i], ly + y1[i], 2.0f);
-    g.setColour (text);
-    g.setFont (font (13.0f, true));
-    g.drawText ("Hit Leveler", 41, 0, 200, headerH, juce::Justification::centredLeft);
-
-    // groupe A/B
-    g.setColour (fieldBd);
-    g.drawRoundedRectangle (abA.getBounds().getUnion (abB.getBounds()).toFloat().expanded (0.5f), 4.0f, 1.0f);
+    // logo : arc ouvert, trois coups et la ligne de cible en pointilles
+    g.setColour (accent);
+    const float lx = 14.0f, ly = 12.0f;
+    juce::Path arc;
+    arc.addCentredArc (lx + 14.0f, ly + 14.0f, 11.0f, 11.0f, 0.0f, juce::degreesToRadians (-30.0f), juce::degreesToRadians (270.0f), true);
+    g.strokePath (arc, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    for (float bx : { 9.5f, 14.0f, 18.5f })
+    {
+        const float top = bx == 14.0f ? 9.5f : 12.0f, bot = bx == 14.0f ? 19.0f : 16.5f;
+        g.drawLine (lx + bx, ly + top, lx + bx, ly + bot, 2.2f);
+    }
+    g.drawLine (lx + 8.0f, ly + 7.5f, lx + 11.0f, ly + 7.5f, 1.6f);
+    g.drawLine (lx + 14.0f, ly + 7.5f, lx + 17.0f, ly + 7.5f, 1.6f);
 
     // latence
     const double sr = proc.getSampleRate() > 0 ? proc.getSampleRate() : 44100.0;
     const auto latency = "Latency " + juce::String ((double) proc.getLatencySamples() / sr * 1000.0, 1) + " ms";
     g.setFont (font (11.0f));
-    g.setColour (faint);
-    g.drawText (latency, juce::Rectangle<int> (bypassButton.getX() - 14 - 160, 0, 160, headerH), juce::Justification::centredRight);
+    g.setColour (quiet);
+    g.drawText (latency, juce::Rectangle<int> (getWidth() - 14 - 4 - 200, 0, 200, headerH), juce::Justification::centredRight);
 
-    // barre d'etat
+    // pied de page : filet et aide contextuelle
     const int sy = getHeight() - statusH;
-    g.setColour (hairLow);
-    g.fillRect (0, sy, getWidth(), 1);
-    g.setColour (faint);
+    g.setColour (hair);
+    g.fillRect (24, sy, getWidth() - 48, 1);
+    g.setColour (dim);
     g.setFont (font (11.0f));
-    g.drawText (hintText, 16, sy, getWidth() - 60, statusH, juce::Justification::centredLeft);
+    g.drawText (hintText, 24, sy + 1, getWidth() - 80, statusH - 1, juce::Justification::centredLeft);
 }
 
 void HitLevelerAudioProcessorEditor::resized()
@@ -973,38 +1054,39 @@ void HitLevelerAudioProcessorEditor::resized()
     proc.uiHeight = H;
     const bool vis = proc.controlsVisible;
 
-    // en-tete : presets, A/B au centre ; latence et bypass a droite
-    const int cw = 24 + 4 + 230 + 4 + 24 + 14 + 62;
-    int x = (W - cw) / 2;
-    prevButton.setBounds (x, 12, 24, 24);   x += 28;
-    presetButton.setBounds (x, 11, 230, 26); x += 234;
-    nextButton.setBounds (x, 12, 24, 24);   x += 38;
-    abA.setBounds (x + 1, 14, 30, 20);
-    abB.setBounds (x + 31, 14, 30, 20);
-    bypassButton.setBounds (W - 16 - 62, 12, 62, 24);
+    // en-tete, comme Pre-T : nom, presets, A/B, bypass ; la latence est dessinee a droite
+    aboutButton.setBounds (50, 9, 100, 34);
+    prevButton.setBounds (182, 11, 22, 30);
+    presetButton.setBounds (204, 9, 210, 34);
+    nextButton.setBounds (414, 11, 22, 30);
+    abA.setBounds (450, 9, 34, 34);
+    abCopy.setBounds (484, 11, 26, 30);
+    abB.setBounds (510, 9, 34, 34);
+    bypassButton.setBounds (556, 8, 36, 36);
 
     // scope pleine largeur, bouton Controls dessous, puis les potards
     const int scopeH = H - headerH - toggleH - (vis ? controlsH : 0) - statusH;
     scope.setBounds (0, headerH, W, juce::jmax (120, scopeH));
     controlsToggle.setBounds ((W - 110) / 2, scope.getBottom(), 110, toggleH);
 
-    const int top = controlsToggle.getBottom();
+    const int top = controlsToggle.getBottom() + 4;
     Panel* panels[4] = { &levelPanel, &limitPanel, &detectPanel, &timingPanel };
     int widths[4], total = 0;
     for (int i = 0; i < 4; ++i)
     {
-        widths[i] = panels[i]->padLeft + (int) panels[i]->cells.size() * panels[i]->cellWidth + 20;
+        widths[i] = (int) panels[i]->cells.size() * panels[i]->cellWidth;
         total += widths[i];
     }
-    const int avail = W - 24;
+    const int avail = W - 48;
     const int gap = juce::jmax (0, (avail - total) / 3);
-    int px = 12;
+    int px = 24;
     for (int i = 0; i < 4; ++i)
     {
-        panels[i]->setBounds (px, top, widths[i], controlsH);
+        panels[i]->setBounds (px, top, widths[i], controlsH - 4);
         px += widths[i] + gap;
     }
-    listenButton.setBounds (detectPanel.getWidth() - 20 - 18, 7, 18, 16);
+    listenButton.setBounds (detectPanel.getWidth() - 22, 0, 22, 18);
 
+    aboutPanel.setBounds (24, 56, 340, 300);
     resizer.setBounds (W - 20, H - 22, 16, 16);
 }

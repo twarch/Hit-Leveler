@@ -48,6 +48,7 @@ int main (int argc, char** argv)
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     const int sw = argc > 2 ? std::atoi (argv[2]) : 1120, sh = argc > 3 ? std::atoi (argv[3]) : 700;
     ed->setBounds (0, 0, sw, sh);
+    if (argc > 5 && juce::String (argv[5]) == "about") if (auto* e = dynamic_cast<HitLevelerAudioProcessorEditor*> (ed.get())) e->showAbout();
     auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
     juce::File f (argc > 1 ? argv[1] : "/tmp/hl_ui.png");
     f.deleteFile();

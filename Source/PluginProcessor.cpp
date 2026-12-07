@@ -256,6 +256,11 @@ void HitLevelerAudioProcessor::selectAB (int slot)
     apvts.replaceState (abState[slot].createCopy());
 }
 
+void HitLevelerAudioProcessor::copyAB()
+{
+    abState[1 - abSlot] = apvts.copyState();
+}
+
 //==============================================================================
 juce::AudioProcessorEditor* HitLevelerAudioProcessor::createEditor()
 {
@@ -269,6 +274,7 @@ void HitLevelerAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("uiH", uiHeight, nullptr);
     state.setProperty ("preset", currentPreset, nullptr);
     state.setProperty ("ctl", controlsVisible ? 1 : 0, nullptr);
+    state.setProperty ("acc", accentIndex, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -283,6 +289,7 @@ void HitLevelerAudioProcessor::setStateInformation (const void* data, int size)
             uiHeight = juce::jlimit (560, 1600, (int) tree.getProperty ("uiH", 700));
             currentPreset = juce::jlimit (0, getNumPresets() - 1, (int) tree.getProperty ("preset", 0));
             controlsVisible = (int) tree.getProperty ("ctl", 1) != 0;
+            accentIndex = juce::jlimit (0, 5, (int) tree.getProperty ("acc", 0));
             apvts.replaceState (tree);
         }
 }

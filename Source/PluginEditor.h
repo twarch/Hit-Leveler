@@ -2,37 +2,43 @@
 #include "PluginProcessor.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
-// Palette : surfaces plates et sombres, une seule famille de gris, couleur reservee aux trois lignes
+// Charte graphique commune avec Pre-T : fond sombre bleute, boutons "fantomes", une couleur d'accent au choix
 namespace hlcol
 {
-const juce::Colour win       { 0xff1b1c1f };   // fond de la fenetre
-const juce::Colour display   { 0xff111214 };   // fond du scope
-const juce::Colour hair      { 0xff26272b };   // filets
-const juce::Colour hairLow   { 0xff222327 };
-const juce::Colour knobBody  { 0xff232428 };
-const juce::Colour knobTrack { 0xff303238 };
+const juce::Colour kAccents[6] = { juce::Colour (0xff6fb8b0), juce::Colour (0xffd4a24c), juce::Colour (0xff7f9fd6),
+                                   juce::Colour (0xffa493d1), juce::Colour (0xffd98c7a), juce::Colour (0xff9bbd7f) };
+inline juce::Colour accent { 0xff6fb8b0 };    // accent courant : Target, arcs des potards, boutons actifs
+
+const juce::Colour winTop    { 0xff15171b };   // fond de la fenetre (degrade)
+const juce::Colour winBot    { 0xff101114 };
+const juce::Colour display   { 0xff0e0f12 };   // fond du scope
+const juce::Colour hair      { 0x0fffffff };   // filets
+const juce::Colour hairLow   { 0x0fffffff };
+const juce::Colour knobBody  { 0xff1d2025 };
+const juce::Colour knobRing  { 0x33ffffff };
 const juce::Colour field     { 0xff131416 };
 const juce::Colour fieldBd   { 0xff2f3136 };
-const juce::Colour segOn     { 0xff2c2e33 };
-const juce::Colour popup     { 0xff1f2024 };
-const juce::Colour text      { 0xffe6e8ec };
-const juce::Colour textBright{ 0xfff4f6fa };
-const juce::Colour value     { 0xffa9adb6 };   // valeurs sous les potards : un peu en retrait
-const juce::Colour dim       { 0xff8a8f98 };
-const juce::Colour faint     { 0xff7d818a };
+const juce::Colour segOn     { 0x1cffffff };   // segment actif
+const juce::Colour segOff    { 0x0bffffff };
+const juce::Colour popup     { 0xff1b1e23 };
+const juce::Colour panelBd   { 0x1fffffff };
+const juce::Colour text      { 0xffd9dce1 };
+const juce::Colour textBright{ 0xfff0f2f5 };
+const juce::Colour title     { 0xff9aa0aa };
+const juce::Colour value     { 0xffb9bdc5 };   // valeurs sous les potards : un peu en retrait
+const juce::Colour dim       { 0xff7c828c };
+const juce::Colour faint     { 0xff7c828c };
+const juce::Colour quiet     { 0xff5d636d };   // latence
 const juce::Colour gridText  { 0xff6b707a };
-const juce::Colour grayKnob  { 0xffaeb3bd };
-const juce::Colour logo      { 0xff3ee6c4 };
-const juce::Colour teal      { 0xff3fae99 };   // Target
-const juce::Colour amber     { 0xffcf9d4a };   // Min
-const juce::Colour coral     { 0xffcf6f64 };   // Max
+const juce::Colour amber     { 0xffd4a24c };   // Min
+const juce::Colour coral     { 0xffd98c7a };   // Max
 const juce::Colour red       { 0xffff5470 };   // ecoute active
 const juce::Colour chipText  { 0xff15171b };
 // forme d'onde : sombre, seul le contour de la sortie est clair
-const juce::Colour inFill    { 0xff17181b };
+const juce::Colour inFill    { 0xff15161a };
 const juce::Colour inEdge    { 0xff2f3136 };
 const juce::Colour outEdge   { 0xff8d93a0 };
-const juce::Colour hitMark   { 0xffe6e8ec };
+const juce::Colour hitMark   { 0xffd9dce1 };
 }
 
 // Potards plats, boutons, barre de redimensionnement
@@ -75,6 +81,7 @@ private:
 
     void timerCallback() override { repaint(); }
     Geometry computeGeometry() const;
+    juce::Colour lineColour (int i) const { return i == 1 ? hlcol::accent : lines[(size_t) i].colour; }
     float getDb (int i) const;
     void setDb (int i, float db);
     int hitTest (juce::Point<float> p, const Geometry& g) const;
@@ -109,6 +116,18 @@ public:
     bool controlsShown = true;
 };
 
+// Panneau About : version, choix de l'accent, taille de la fenetre
+class AboutPanel : public juce::Component
+{
+public:
+    AboutPanel();
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    std::function<void (int)> onAccent, onSize;
+    int accentIndex = 0;
+    static constexpr int sizePct[5] = { 75, 100, 125, 150, 200 };
+};
+
 class HitLevelerAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -119,11 +138,12 @@ public:
     void resized() override;
     void mouseEnter (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
+    void showAbout() { aboutPanel.setVisible (true); aboutPanel.toFront (false); }   // tests
 
 private:
     struct KnobCell : public juce::Component
     {
-        KnobCell (HitLevelerAudioProcessor&, const char* id, const char* caption, juce::Colour accent, int knobSize, int cellWidth);
+        KnobCell (HitLevelerAudioProcessor&, const char* id, const char* caption, int tint, int knobSize, int cellWidth);
         void resized() override;
         juce::Label caption;
         juce::Slider slider;
@@ -134,30 +154,31 @@ private:
 
     struct Panel : public juce::Component
     {
-        Panel (juce::String t, bool sep) : title (std::move (t)), separator (sep) {}
+        Panel() = default;
         void paint (juce::Graphics&) override;
         void resized() override;
-        juce::String title;
-        bool separator = true;
-        int padLeft = 20, cellWidth = 64;
+        int cellWidth = 64;
         std::vector<KnobCell*> cells;
     };
 
-    KnobCell* addKnob (Panel&, const char* id, const char* caption, juce::Colour accent, int knobSize, int cellWidth, const char* hint);
+    KnobCell* addKnob (Panel&, const char* id, const char* caption, int tint, int knobSize, int cellWidth, const char* hint);
     void timerCallback() override;
     void showPresetMenu();
     void loadPresetAndRefresh (int index);
     void applyControlsVisibility();
+    void applyAccent();
+    void mouseDown (const juce::MouseEvent&) override;
 
     HitLevelerAudioProcessor& proc;
     HitLookAndFeel laf;
     ScopePanel scope;
-    Panel levelPanel { "Level", false }, limitPanel { "Limits", true }, detectPanel { "Detection", true }, timingPanel { "Timing", true };
+    Panel levelPanel, limitPanel, detectPanel, timingPanel;
     std::vector<std::unique_ptr<KnobCell>> cells;
     ListenButton listenButton;
     ControlsToggle controlsToggle;
 
-    juce::TextButton prevButton { "<" }, nextButton { ">" }, presetButton, abA { "A" }, abB { "B" }, bypassButton { "Bypass" };
+    juce::TextButton aboutButton { "Hit Leveler" }, prevButton { "<" }, nextButton { ">" }, presetButton, abA { "A" }, abB { "B" }, abCopy { "c" }, bypassButton { "Bypass" };
+    AboutPanel aboutPanel;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttachment;
 
     juce::ComponentBoundsConstrainer constrainer;

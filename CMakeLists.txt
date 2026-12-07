@@ -5,7 +5,8 @@ if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "" FORCE)
 endif()
 
-project(HitLeveler VERSION 0.1.0)
+set(HL_VERSION "0.1.0" CACHE STRING "Version affichee (la CI y met le numero de release)")
+project(HitLeveler VERSION ${HL_VERSION})
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

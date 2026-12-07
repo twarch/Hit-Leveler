@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DHL_VERSION=0.1.${{ github.run_number }}
       - name: Build AU + VST3 (universal arm64 + x86_64)
         run: cmake --build build --config Release --target HitLeveler_AU HitLeveler_VST3 -j 4
       - name: Sign (ad-hoc) and zip
@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DHL_VERSION=0.1.${{ github.run_number }}
       - name: Build VST3
         run: cmake --build build --config Release --target HitLeveler_VST3 -j 4
       - name: Zip
