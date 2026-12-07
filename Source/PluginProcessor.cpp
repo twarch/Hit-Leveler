@@ -169,7 +169,6 @@ void HitLevelerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     const double barSec = barQuarters * 60.0 / bpm;
     const double bars = apvts.getRawParameterValue ("scopebars")->load();
     const int dec = juce::jmax (1, (int) std::floor (bars * barSec * sampleRateHz / scopeCols));
-    scopePpq.store (ppq);
     scopeBarLenPpq.store (barQuarters);
     scopeBeatsPerBar.store (tsNum);
 
@@ -195,6 +194,7 @@ void HitLevelerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             scopeOutNeg[(size_t) w].store (accOutN);
             scopeFlag[(size_t) w].store (accFlag);
             scopeGain[(size_t) w].store (dsp.getCurrentGain());
+            scopeTotal.fetch_add (1, std::memory_order_release);
             scopeWrite.store ((w + 1) % scopeCols, std::memory_order_release);
             accIn = accInN = accOut = accOutN = 0.0f;
             accFlag = 0;
@@ -202,6 +202,14 @@ void HitLevelerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         }
     }
 
+    {
+        const float phase = (float) accCount / (float) dec;
+        scopePhase.store (phase);
+        scopeColsPerSec.store (sampleRateHz / (double) dec);
+        scopePpqPerCol.store ((double) dec / sampleRateHz * bpm / 60.0);
+        scopePpq.store (ppq);
+        scopePpqHead.store ((double) scopeTotal.load (std::memory_order_relaxed) + (double) phase);
+    }
     lastPeakDb.store (dsp.getLastPeakDb());
     lastGainDb.store (dsp.getLastGainDb());
 }

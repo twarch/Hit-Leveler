@@ -54,6 +54,11 @@ public:
     std::array<std::atomic<float>, scopeCols> scopeIn {}, scopeInNeg {}, scopeOut {}, scopeOutNeg {}, scopeGain {};
     std::array<std::atomic<uint8_t>, scopeCols> scopeFlag {};   // bit 0 : coup traite, bit 1 : coup ignore
     std::atomic<int> scopeWrite { 0 };
+    std::atomic<int64_t> scopeTotal { 0 };         // nombre total de colonnes ecrites (pour un defilement fluide)
+    std::atomic<float> scopePhase { 0.0f };        // avancement dans la colonne en cours (0..1)
+    std::atomic<double> scopeColsPerSec { 0.0 };   // vitesse de defilement
+    std::atomic<double> scopePpqHead { 0.0 };      // tete d'ecriture (colonnes) au moment ou scopePpq a ete publie
+    std::atomic<double> scopePpqPerCol { 0.0 };    // noires par colonne
     std::atomic<float> lastPeakDb { -99.0f }, lastGainDb { 0.0f };
     std::atomic<double> scopePpq { -1.0 };          // position de lecture (noires), -1 si inconnue
     std::atomic<double> scopeBarLenPpq { 4.0 };     // longueur d'une mesure en noires

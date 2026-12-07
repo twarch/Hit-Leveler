@@ -80,6 +80,7 @@ private:
     };
 
     void timerCallback() override { repaint(); }
+    double virtHead = 0.0, lastPaintMs = 0.0;   // tete de lecture lissee, en colonnes
     Geometry computeGeometry() const;
     juce::Colour lineColour (int i) const { return i == 1 ? hlcol::accent : lines[(size_t) i].colour; }
     float getDb (int i) const;

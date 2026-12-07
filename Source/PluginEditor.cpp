@@ -235,7 +235,7 @@ ScopePanel::ScopePanel (HitLevelerAudioProcessor& p) : proc (p)
     editor.onReturnKey = [this] { commitEditor(); };
     editor.onEscapeKey = [this] { editing = -1; editor.setVisible (false); };
     editor.onFocusLost = [this] { commitEditor(); };
-    startTimerHz (30);
+    startTimerHz (60);
 }
 
 float ScopePanel::getDb (int i) const
@@ -421,29 +421,48 @@ void ScopePanel::paint (juce::Graphics& g)
     g.setColour (display);
     g.fillAll();
 
-    // ---------- donnees : crete positive / negative, entree et sortie ----------
+    // ---------- donnees : une entree par colonne, defilement fluide a la sous-colonne ----------
     const int cols = HitLevelerAudioProcessor::scopeCols;
-    const int Wp = juce::jmax (2, (int) W);
-    const int w0 = proc.scopeWrite.load (std::memory_order_acquire);
-    std::vector<float> iP ((size_t) Wp), iN ((size_t) Wp), oP ((size_t) Wp), oN ((size_t) Wp), gainDb ((size_t) Wp, 0.0f);
-    for (int px = 0; px < Wp; ++px)
+    const int64_t total = proc.scopeTotal.load (std::memory_order_acquire);
+    const double phase = (double) proc.scopePhase.load();
+    const double trueHead = (double) total + phase;
+    const double cps = proc.scopeColsPerSec.load();
     {
-        const int c0 = (int) ((int64_t) px * cols / Wp);
-        const int c1 = juce::jmax (c0 + 1, (int) ((int64_t) (px + 1) * cols / Wp));
-        float a = 0.0f, an = 0.0f, o = 0.0f, on = 0.0f;
-        for (int c = c0; c < c1; ++c)
+        // tete virtuelle : avance en continu a la vitesse du scope, recalee doucement sur la vraie tete
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        const double dt = juce::jlimit (0.0, 0.1, (now - lastPaintMs) * 0.001);
+        lastPaintMs = now;
+        if (std::abs (trueHead - virtHead) > 12.0) virtHead = trueHead;
+        else
         {
-            const size_t k = (size_t) ((w0 + c) % cols);
-            a  = juce::jmax (a,  proc.scopeIn[k].load (std::memory_order_relaxed));
-            an = juce::jmax (an, proc.scopeInNeg[k].load (std::memory_order_relaxed));
-            o  = juce::jmax (o,  proc.scopeOut[k].load (std::memory_order_relaxed));
-            on = juce::jmax (on, proc.scopeOutNeg[k].load (std::memory_order_relaxed));
+            virtHead += dt * cps;
+            virtHead += (trueHead - virtHead) * juce::jmin (1.0, dt * 8.0);
+            virtHead = juce::jmin (virtHead, trueHead);
         }
+    }
+    const double head = virtHead;
+    const int64_t Ti = (int64_t) std::floor (head);
+    const float colW = W / (float) cols;
+    const int N = cols + 1;                                   // colonnes dessinees : Ti - cols .. Ti
+    std::vector<float> xs ((size_t) N), iP ((size_t) N), iN ((size_t) N), oP ((size_t) N), oN ((size_t) N), gainDb ((size_t) N, 0.0f);
+    std::vector<uint8_t> flagsAt ((size_t) N, 0);
+    for (int k = 0; k < N; ++k)
+    {
+        const int64_t j = Ti - cols + k;
+        xs[(size_t) k] = (float) ((double) (j - Ti + cols) - (head - (double) Ti)) * colW;
+        const int64_t jj = juce::jlimit<int64_t> (juce::jmax<int64_t> (0, total - cols), juce::jmax<int64_t> (0, total - 1), j);
+        const size_t idx = (size_t) (((jj % cols) + cols) % cols);
+        const float a  = total > 0 ? proc.scopeIn[idx].load (std::memory_order_relaxed)     : 0.0f;
+        const float an = total > 0 ? proc.scopeInNeg[idx].load (std::memory_order_relaxed)  : 0.0f;
+        const float o  = total > 0 ? proc.scopeOut[idx].load (std::memory_order_relaxed)    : 0.0f;
+        const float on = total > 0 ? proc.scopeOutNeg[idx].load (std::memory_order_relaxed) : 0.0f;
         auto h = [&] (float v) { return dbToHeight (juce::Decibels::gainToDecibels (v, -60.0f), geo.half); };
-        iP[(size_t) px] = h (a);  iN[(size_t) px] = h (an);
-        oP[(size_t) px] = h (o);  oN[(size_t) px] = h (on);
+        iP[(size_t) k] = h (a);  iN[(size_t) k] = h (an);
+        oP[(size_t) k] = h (o);  oN[(size_t) k] = h (on);
         if (juce::jmax (a, an) > 0.0005f)
-            gainDb[(size_t) px] = juce::Decibels::gainToDecibels (juce::jmax (o, on), -90.0f) - juce::Decibels::gainToDecibels (juce::jmax (a, an), -90.0f);
+            gainDb[(size_t) k] = juce::Decibels::gainToDecibels (juce::jmax (o, on), -90.0f) - juce::Decibels::gainToDecibels (juce::jmax (a, an), -90.0f);
+        if (j >= total - cols && j < total && total > 0 && j >= 0)
+            flagsAt[(size_t) k] = proc.scopeFlag[idx].load (std::memory_order_relaxed);
     }
 
     // marqueurs de temps (mesures, temps)
@@ -451,11 +470,13 @@ void ScopePanel::paint (juce::Graphics& g)
     const double barLen = juce::jmax (0.001, proc.scopeBarLenPpq.load());
     const int beats = juce::jmax (1, proc.scopeBeatsPerBar.load());
     const float barsWin = juce::jmax (0.25f, proc.apvts.getRawParameterValue ("scopebars")->load());
+    // position de lecture extrapolee avec la meme tete que la forme d'onde : marqueurs et signal restent solidaires
+    const double ppqNow = ppq >= 0.0 ? ppq + (head - proc.scopePpqHead.load()) * proc.scopePpqPerCol.load() : -1.0;
     auto forEachMarker = [&] (auto&& fn)
     {
-        if (ppq >= 0.0)
+        if (ppqNow >= 0.0)
         {
-            const double barsNow = ppq / barLen;
+            const double barsNow = ppqNow / barLen;
             for (int k = (int) std::floor (barsNow - barsWin) - 1; k <= (int) std::ceil (barsNow); ++k)
                 for (int j = 0; j < beats; ++j)
                 {
@@ -503,9 +524,9 @@ void ScopePanel::paint (juce::Graphics& g)
         auto fullEnv = [&] (const std::vector<float>& top, const std::vector<float>& bot)
         {
             juce::Path p;
-            p.startNewSubPath (0.0f, cy - top[0]);
-            for (int px = 1; px < Wp; ++px) p.lineTo ((float) px, cy - top[(size_t) px]);
-            for (int px = Wp - 1; px >= 0; --px) p.lineTo ((float) px, cy + bot[(size_t) px]);
+            p.startNewSubPath (xs[0], cy - top[0]);
+            for (int k = 1; k < N; ++k) p.lineTo (xs[(size_t) k], cy - top[(size_t) k]);
+            for (int k = N - 1; k >= 0; --k) p.lineTo (xs[(size_t) k], cy + bot[(size_t) k]);
             p.closeSubPath();
             return p;
         };
@@ -518,27 +539,27 @@ void ScopePanel::paint (juce::Graphics& g)
             juce::Colour (0xff203553), juce::Colour (0xff243e5c), juce::Colour (0xff27485b),
             juce::Colour (0xff2a525c), juce::Colour (0xff2d635d), juce::Colour (0xff356e68),
             juce::Colour (0xff3d7771), juce::Colour (0xff488078), juce::Colour (0xff538881) };
-        std::vector<int> bucket ((size_t) Wp, 4);
-        for (int px = 0; px < Wp; ++px)
+        std::vector<int> bucket ((size_t) N, 4);
+        for (int k = 0; k < N; ++k)
         {
-            const float iv = juce::jmax (iP[(size_t) px], iN[(size_t) px]);
-            const float ov = juce::jmax (oP[(size_t) px], oN[(size_t) px]);
-            if (iv < 0.4f && ov < 0.4f) { bucket[(size_t) px] = -1; continue; }   // silence
-            bucket[(size_t) px] = juce::jlimit (0, NB - 1, (int) std::lround (gainDb[(size_t) px] / 6.0f * 4.0f) + 4);
+            const float iv = juce::jmax (iP[(size_t) k], iN[(size_t) k]);
+            const float ov = juce::jmax (oP[(size_t) k], oN[(size_t) k]);
+            if (iv < 0.4f && ov < 0.4f) { bucket[(size_t) k] = -1; continue; }   // silence
+            bucket[(size_t) k] = juce::jlimit (0, NB - 1, (int) std::lround (gainDb[(size_t) k] / 6.0f * 4.0f) + 4);
         }
         juce::Path paths[NB];
-        for (int i = 0; i < Wp;)
+        for (int i = 0; i < N;)
         {
             const int b0 = bucket[(size_t) i];
             int j = i;
-            while (j + 1 < Wp && bucket[(size_t) (j + 1)] == b0) ++j;
+            while (j + 1 < N && bucket[(size_t) (j + 1)] == b0) ++j;
             if (b0 >= 0)
             {
-                const int e = juce::jmin (Wp - 1, j + 1);   // un pixel de recouvrement pour eviter les jours
+                const int e = juce::jmin (N - 1, j + 1);   // une colonne de recouvrement pour eviter les jours
                 auto& p = paths[b0];
-                p.startNewSubPath ((float) i, cy - oP[(size_t) i]);
-                for (int px = i + 1; px <= e; ++px) p.lineTo ((float) px, cy - oP[(size_t) px]);
-                for (int px = e; px >= i; --px) p.lineTo ((float) px, cy + oN[(size_t) px]);
+                p.startNewSubPath (xs[(size_t) i], cy - oP[(size_t) i]);
+                for (int k = i + 1; k <= e; ++k) p.lineTo (xs[(size_t) k], cy - oP[(size_t) k]);
+                for (int k = e; k >= i; --k) p.lineTo (xs[(size_t) k], cy + oN[(size_t) k]);
                 p.closeSubPath();
             }
             i = j + 1;
@@ -546,11 +567,11 @@ void ScopePanel::paint (juce::Graphics& g)
         for (int k = 0; k < NB; ++k) { g.setColour (heat[k]); g.fillPath (paths[k]); }
 
         // coups : traites (triangle plein) ou ignores (triangle creux), en bas du scope
-        for (int c = 0; c < cols; ++c)
+        for (int c = 0; c < N; ++c)
         {
-            const auto flags = proc.scopeFlag[(size_t) ((w0 + c) % cols)].load (std::memory_order_relaxed);
+            const auto flags = flagsAt[(size_t) c];
             if (flags == 0) continue;
-            const float x = (float) c * W / (float) cols;
+            const float x = xs[(size_t) c] + colW * 0.5f;
             if (flags & 1)
             {
                 juce::Path t;
