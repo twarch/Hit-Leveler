@@ -1146,8 +1146,6 @@ void HitLevelerAudioProcessorEditor::paint (juce::Graphics& g)
         const float top = bx == 14.0f ? 9.5f : 12.0f, bot = bx == 14.0f ? 19.0f : 16.5f;
         g.drawLine (lx + bx, ly + top, lx + bx, ly + bot, 2.2f);
     }
-    g.drawLine (lx + 8.0f, ly + 7.5f, lx + 11.0f, ly + 7.5f, 1.6f);
-    g.drawLine (lx + 14.0f, ly + 7.5f, lx + 17.0f, ly + 7.5f, 1.6f);
 
     // latence
     const double sr = proc.getSampleRate() > 0 ? proc.getSampleRate() : 44100.0;
