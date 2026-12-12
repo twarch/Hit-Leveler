@@ -39,6 +39,17 @@ const juce::Colour inFill    { 0xff15161a };
 const juce::Colour inEdge    { 0xff2f3136 };
 const juce::Colour outEdge   { 0xff8d93a0 };
 const juce::Colour hitMark   { 0xffd9dce1 };
+
+// couleur c a l'opacite o sur le fond de la fenetre, melangee d'avance : sert aux traits qui se touchent
+// (queue des potards), ou l'alpha empile ferait des points visibles aux jonctions
+inline juce::Colour mixOnBg (juce::Colour c, float o)
+{
+    const float bg[3] = { 21.0f, 23.0f, 27.0f };
+    const float v[3] = { (float) c.getRed(), (float) c.getGreen(), (float) c.getBlue() };
+    juce::uint8 out[3];
+    for (int i = 0; i < 3; ++i) out[i] = (juce::uint8) juce::jlimit (0, 255, (int) std::lround (bg[i] * (1.0f - o) + v[i] * o));
+    return juce::Colour (out[0], out[1], out[2]);
+}
 }
 
 // Potards plats, boutons, barre de redimensionnement
@@ -82,6 +93,11 @@ private:
     void timerCallback() override { repaint(); }
     double virtHead = 0.0, lastPaintMs = 0.0;   // tete de lecture lissee, en colonnes
     Geometry computeGeometry() const;
+    void setScopeBars (float bars);
+    void showSpeedMenu();
+    float speedPos() const;                      // position du curseur de vitesse, 0..1 (echelle log)
+    juce::Rectangle<float> speedTrack, speedButton;
+    bool draggingSpeed = false;
     juce::Colour lineColour (int i) const { return i == 1 ? hlcol::accent : lines[(size_t) i].colour; }
     float getDb (int i) const;
     void setDb (int i, float db);
@@ -91,7 +107,6 @@ private:
 
     HitLevelerAudioProcessor& proc;
     static const std::array<Line, 3> lines;     // Max, Target, Min
-    juce::Rectangle<float> segRects[6];
     juce::TextEditor editor;
     int hover = -1, dragging = -1, editing = -1;
     float dragStartDb = 0, dragStartY = 0;

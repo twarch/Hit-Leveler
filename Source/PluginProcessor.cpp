@@ -76,7 +76,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HitLevelerAudioProcessor::cr
     l.add (makeFloat ("window",  "Peak window",        2.0f,  20.0f, 0.5f,   8.0f, " ms"));
     l.add (makeFloat ("hold",    "Max hold",          20.0f, 1000.0f, 10.0f, 250.0f, " ms", 200.0f, 0));
     l.add (makeFloat ("retrig",  "Retrigger",          2.0f,  12.0f, 0.5f,   5.0f, " dB"));
-    l.add (makeFloat ("scopebars","Scope length",      0.25f,  8.0f, 0.25f,  2.0f, " bars", -1.0f, 2));
+    l.add (makeFloat ("scopebars","Scope length",      0.25f,  8.0f, 0.01f,  2.0f, " bars", 1.414f, 2));   // continu, echelle log (milieu geometrique)
     l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "bypass", 1 }, "Bypass", false));
     return l;
 }
