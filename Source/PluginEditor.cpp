@@ -97,7 +97,7 @@ juce::Label* HitLookAndFeel::createSliderTextBox (juce::Slider& s)
     return l;
 }
 
-// potard "comete" (charte Pre-T) : pas de disque, une piste fine, un repere d'origine et une queue
+// potard "comete" (charte Pre-T) : pas de disque, une piste fine, un repere de valeur et une queue
 // qui s'estompe derriere la tete. Les couleurs de la queue sont opaques et melangees d'avance au fond,
 // dessinees de la queue vers la tete : de l'alpha sur des traits qui se touchent ferait des points visibles.
 void HitLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
@@ -120,10 +120,12 @@ void HitLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, i
     g.setColour (juce::Colours::white.withAlpha (0.09f));
     g.strokePath (track, juce::PathStrokeType (1.4f * sc * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
+    // repere blanc : il indique la valeur en cours (il suit la tete de la queue), pas l'origine
+    const float headDeg = -135.0f + 270.0f * pos;
     juce::Path tick;
-    tick.startNewSubPath (pt (37.0f, -135.0f));
-    tick.lineTo (pt (44.0f, -135.0f));
-    g.setColour (juce::Colours::white.withAlpha (0.34f));
+    tick.startNewSubPath (pt (37.0f, headDeg));
+    tick.lineTo (pt (44.0f, headDeg));
+    g.setColour (juce::Colours::white.withAlpha (0.5f));
     g.strokePath (tick, juce::PathStrokeType (1.4f * sc * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
     const float a0 = -135.0f, a1 = -135.0f + 270.0f * pos;
